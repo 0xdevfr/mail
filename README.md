@@ -98,6 +98,19 @@ L'UI lit sa configuration dans `web/public/config.js` en local, et dans `/config
 4. **Pare-feu** : ouvrir le port 25 entrant.
 5. **Dokploy** : application compose sur `deploy/compose.yml`, variables d'après `deploy/.env.exemple`.
 
+### Images publiées
+
+Le workflow `.github/workflows/images.yml` construit `buvard-smtp`, `buvard-api` et `buvard-web` (linux/amd64) et les pousse sur `ghcr.io/0xdevfr/` :
+
+| Déclencheur | Étiquettes |
+|---|---|
+| tag `buvard-vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest`, `sha-…` |
+| push sur `main` | `main`, `sha-…` |
+| lancement manuel | nom de la branche, `sha-…` |
+| pull request | construit sans pousser |
+
+Les packages héritent de la visibilité du dépôt (public aujourd'hui) ; elle se change dans les réglages de chaque package. Pour déployer sans construire sur le VPS, remplacer dans `deploy/compose.yml` chaque bloc `build:` par `image: ghcr.io/0xdevfr/buvard-<service>:X.Y.Z`.
+
 Logs : une ligne JSON par session SMTP (IP, HELO, destinataires, taille, code), jamais le contenu. Postgres entre dans les backups Dokploy ; Redis n'est pas sauvegardé.
 
 ## Choix faits sur les points ouverts
