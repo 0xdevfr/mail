@@ -1,0 +1,107 @@
+name: oxlab
+
+services:
+  smtp:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.rust
+      args:
+        BINAIRE: oxlab-smtp
+    restart: unless-stopped
+    ports:
+      - "25:2525"
+    environment:
+      SMTP_DOMAINE: ${DOMAINE_RECEPTION:-in.oxlab.fr}
+      SMTP_NOM_HOTE: mx.${DOMAINE_RECEPTION:-in.oxlab.fr}
+      REDIS_URL: redis://redis:6379
+      TLS_CERTIFICAT: /certificats/mx.crt
+      TLS_CLE: /certificats/mx.key
+      RUST_LOG: info
+    volumes:
+      - ${CHEMIN_CERTIFICATS:?CHEMIN_CERTIFICATS manquant}:/certificats:ro
+    depends_on:
+      - redis
+    networks:
+      - interne
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.rust
+      args:
+        BINAIRE: oxlab-api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://oxlab:${POSTGRES_MOT_DE_PASSE:?}@postgres:5432/oxlab
+      REDIS_URL: redis://redis:6379
+      KEYCLOAK_URL: ${KEYCLOAK_URL:?KEYCLOAK_URL manquant}
+      KEYCLOAK_REALM: jetable
+      KEYCLOAK_CLIENT_WEB: oxlab-web
+      KEYCLOAK_CLIENT_API: oxlab-api
+      KEYCLOAK_SECRET_API: ${KEYCLOAK_SECRET_API:?KEYCLOAK_SECRET_API manquant}
+      ORIGINES_AUTORISEES: https://${HOTE_WEB:-mail.oxlab.fr}
+      LIMITE_PAR_CLE: ${LIMITE_PAR_CLE:-120}
+      LIMITE_PAR_IP: ${LIMITE_PAR_IP:-300}
+      PROXY_DE_CONFIANCE: "true"
+      RUST_LOG: info
+    depends_on:
+      - redis
+      - postgres
+    networks:
+      - interne
+      - dokploy-network
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.oxlab-api.rule=Host(`${HOTE_API:-api.mail.oxlab.fr}`)
+      - traefik.http.routers.oxlab-api.entrypoints=websecure
+      - traefik.http.routers.oxlab-api.tls.certresolver=letsencrypt
+      - traefik.http.services.oxlab-api.loadbalancer.server.port=8080
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    restart: unless-stopped
+    environment:
+      OXLAB_API: https://${HOTE_API:-api.mail.oxlab.fr}
+      OXLAB_KEYCLOAK: ${KEYCLOAK_URL}/realms/jetable
+      OXLAB_KEYCLOAK_ORIGINE: ${KEYCLOAK_URL}
+      OXLAB_CLIENT: oxlab-web
+      OXLAB_DOMAINE: ${DOMAINE_RECEPTION:-in.oxlab.fr}
+    networks:
+      - dokploy-network
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.routers.oxlab-web.rule=Host(`${HOTE_WEB:-mail.oxlab.fr}`)
+      - traefik.http.routers.oxlab-web.entrypoints=websecure
+      - traefik.http.routers.oxlab-web.tls.certresolver=letsencrypt
+      - traefik.http.services.oxlab-web.loadbalancer.server.port=8080
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "768mb", "--maxmemory-policy", "noeviction"]
+    networks:
+      - interne
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: oxlab
+      POSTGRES_PASSWORD: ${POSTGRES_MOT_DE_PASSE:?}
+      POSTGRES_DB: oxlab
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    networks:
+      - interne
+
+volumes:
+  postgres:
+
+networks:
+  interne:
+  dokploy-network:
+    external: true

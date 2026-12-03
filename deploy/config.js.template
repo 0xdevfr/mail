@@ -1,0 +1,6 @@
+window.OXLAB = {
+  api: "${OXLAB_API}",
+  keycloak: "${OXLAB_KEYCLOAK}",
+  client: "${OXLAB_CLIENT}",
+  domaine: "${OXLAB_DOMAINE}"
+};

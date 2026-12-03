@@ -1,0 +1,26 @@
+[package]
+name = "oxlab-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+futures-util = "0.3.34"
+mail-parser = "0.11.9"
+redis = { version = "1.8.3", features = ["tokio-comp", "connection-manager", "script"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+time = { version = "0.3.55", features = ["serde", "formatting", "parsing", "macros"] }
+tokio = { version = "1.54.1", features = ["rt", "macros", "sync", "time"] }
+tracing = "0.1.44"
+uuid = { version = "1.29.3", features = ["v7"] }
+
+[dev-dependencies]
+redis = { version = "1.8.3", features = ["tokio-comp"] }
+time = "0.3.55"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros"] }

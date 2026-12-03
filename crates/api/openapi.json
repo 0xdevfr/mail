@@ -1,0 +1,672 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "oxlab",
+    "version": "1.0.0",
+    "description": "Mail jetable en réception seule. Toute adresse du domaine reçoit, chaque mail vit 1 h, 20 mails au plus par boîte. Les boîtes sont lisibles par tout compte connecté qui connaît leur adresse : rien n'est privé."
+  },
+  "security": [
+    {
+      "cle": []
+    }
+  ],
+  "paths": {
+    "/v1/boxes/{nom}/messages": {
+      "get": {
+        "summary": "Liste des mails d'une boîte, du plus récent au plus ancien",
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "description": "Nom de boîte : partie locale, minuscules, sans +tag, [a-z0-9._-], 64 caractères au plus.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mails de la boîte (liste vide si la boîte n'existe pas)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Resume"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "429": {
+            "$ref": "#/components/responses/Erreur"
+          }
+        }
+      }
+    },
+    "/v1/boxes/{nom}/messages/{id}": {
+      "get": {
+        "summary": "Mail parsé",
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "description": "Nom de boîte : partie locale, minuscules, sans +tag, [a-z0-9._-], 64 caractères au plus.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Mail"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "400": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "429": {
+            "$ref": "#/components/responses/Erreur"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Supprime un mail",
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "description": "Nom de boîte : partie locale, minuscules, sans +tag, [a-z0-9._-], 64 caractères au plus.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Supprimé"
+          },
+          "404": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "400": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "429": {
+            "$ref": "#/components/responses/Erreur"
+          }
+        }
+      }
+    },
+    "/v1/boxes/{nom}/messages/{id}/raw": {
+      "get": {
+        "summary": "Source brute .eml",
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "description": "Nom de boîte : partie locale, minuscules, sans +tag, [a-z0-9._-], 64 caractères au plus.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mail brut",
+            "content": {
+              "message/rfc822": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "400": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "429": {
+            "$ref": "#/components/responses/Erreur"
+          }
+        }
+      }
+    },
+    "/v1/boxes/{nom}/messages/{id}/attachments/{n}": {
+      "get": {
+        "summary": "Pièce jointe n (à partir de 0)",
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "description": "Nom de boîte : partie locale, minuscules, sans +tag, [a-z0-9._-], 64 caractères au plus.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "n",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contenu de la pièce jointe",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "400": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "429": {
+            "$ref": "#/components/responses/Erreur"
+          }
+        }
+      }
+    },
+    "/v1/boxes/{nom}/wait": {
+      "get": {
+        "summary": "Long-polling : attend un mail",
+        "description": "Répond dès qu'un mail arrive après `after` (ou après l'appel si `after` est absent), sinon 204 au bout du délai.",
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "description": "Nom de boîte : partie locale, minuscules, sans +tag, [a-z0-9._-], 64 caractères au plus.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeout",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 30,
+              "default": 30
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "Identifiant du dernier mail connu",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Nouveaux mails",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Resume"
+                  }
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Aucun mail pendant le délai"
+          },
+          "400": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "429": {
+            "$ref": "#/components/responses/Erreur"
+          }
+        }
+      }
+    },
+    "/v1/boxes/{nom}/stream": {
+      "get": {
+        "summary": "Flux SSE des arrivées",
+        "description": "Un événement `message` par mail reçu, dont la donnée est un Resume en JSON.",
+        "parameters": [
+          {
+            "name": "nom",
+            "in": "path",
+            "required": true,
+            "description": "Nom de boîte : partie locale, minuscules, sans +tag, [a-z0-9._-], 64 caractères au plus.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Flux d'événements",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "429": {
+            "$ref": "#/components/responses/Erreur"
+          }
+        }
+      }
+    },
+    "/v1/keys": {
+      "get": {
+        "summary": "Clés actives du compte (session web uniquement)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Clés",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Cle"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "429": {
+            "$ref": "#/components/responses/Erreur"
+          }
+        }
+      },
+      "post": {
+        "summary": "Crée une clé, dont le secret n'est renvoyé qu'une fois (session web uniquement)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "nom"
+                ],
+                "properties": {
+                  "nom": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Clé créée",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/Cle"
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "secret"
+                      ],
+                      "properties": {
+                        "secret": {
+                          "type": "string",
+                          "example": "oxl_3kTq…"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "409": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "429": {
+            "$ref": "#/components/responses/Erreur"
+          }
+        }
+      }
+    },
+    "/v1/keys/{id}": {
+      "delete": {
+        "summary": "Révoque une clé (session web uniquement)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Révoquée"
+          },
+          "404": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "429": {
+            "$ref": "#/components/responses/Erreur"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "cle": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Clé API `oxl_…` créée dans l'interface web."
+      },
+      "session": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Jeton d'accès Keycloak du realm `jetable`."
+      }
+    },
+    "responses": {
+      "Erreur": {
+        "description": "Erreur",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Erreur"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Erreur": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "boite_invalide"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "Resume": {
+        "type": "object",
+        "required": [
+          "id",
+          "expediteur",
+          "sujet",
+          "recu_le",
+          "expire_le",
+          "taille"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expediteur": {
+            "type": "string"
+          },
+          "sujet": {
+            "type": "string"
+          },
+          "recu_le": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expire_le": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "taille": {
+            "type": "integer",
+            "description": "Octets"
+          }
+        }
+      },
+      "Mail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Resume"
+          },
+          {
+            "type": "object",
+            "required": [
+              "en_tetes",
+              "pieces_jointes"
+            ],
+            "properties": {
+              "en_tetes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "nom": {
+                      "type": "string"
+                    },
+                    "valeur": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "texte": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "html": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "pieces_jointes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "index": {
+                      "type": "integer"
+                    },
+                    "nom": {
+                      "type": "string"
+                    },
+                    "type_mime": {
+                      "type": "string"
+                    },
+                    "taille": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "Cle": {
+        "type": "object",
+        "required": [
+          "id",
+          "nom",
+          "prefixe",
+          "cree_le"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nom": {
+            "type": "string"
+          },
+          "prefixe": {
+            "type": "string",
+            "description": "8 premiers caractères"
+          },
+          "cree_le": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "derniere_utilisation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      }
+    }
+  }
+}
