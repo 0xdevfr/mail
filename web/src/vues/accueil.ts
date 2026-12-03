@@ -1,8 +1,12 @@
-import { el } from "../dom";
 import { config } from "../config";
+import { el } from "../dom";
+import { icone } from "../icones";
 import { nomAleatoire, normaliserBoite } from "../noms";
 
-export function accueil(racine: HTMLElement): void {
+export function accueil(racine: HTMLElement): () => void {
+  const ouvrir = (nom: string) => {
+    window.location.hash = `#/b/${encodeURIComponent(nom)}`;
+  };
   const champ = el("input", {
     id: "nom-boite",
     type: "text",
@@ -13,49 +17,47 @@ export function accueil(racine: HTMLElement): void {
     "aria-describedby": "aide-boite",
     required: true,
   });
-  const erreur = el("p", { class: "erreur", role: "alert" });
-  const ouvrir = (nom: string) => {
-    window.location.hash = `#/b/${encodeURIComponent(nom)}`;
-  };
-  const formulaire = el(
-    "form",
-    {
-      class: "recherche",
-      onsubmit: (e: Event) => {
-        e.preventDefault();
-        const nom = normaliserBoite(champ.value);
-        if (!nom) {
-          erreur.textContent = "Lettres minuscules, chiffres, « . », « _ » ou « - », 64 caractères au plus.";
-          return;
-        }
-        ouvrir(nom);
-      },
-    },
-    el("label", { for: "nom-boite" }, "Nom de boîte"),
-    el(
-      "div",
-      { class: "ligne-saisie" },
-      champ,
-      el("span", { class: "domaine" }, `@${config.domaine}`),
-    ),
-    el(
-      "div",
-      { class: "actions" },
-      el("button", { type: "submit", class: "principal" }, "Ouvrir"),
-      el("button", { type: "button", onclick: () => ouvrir(nomAleatoire()) }, "Au hasard"),
-    ),
-    erreur,
-  );
+  const aide = el("p", { class: "aide", id: "aide-boite" }, "Lettres minuscules, chiffres, « . », « _ » ou « - ». Un « +tag » est ignoré.");
   racine.append(
-    el("h1", {}, el("span", { class: "accent" }, "Mail jetable"), ", en réception seule"),
-    formulaire,
     el(
-      "ul",
-      { class: "rappels", id: "aide-boite" },
-      el("li", {}, "Toute adresse en ", el("code", {}, `@${config.domaine}`), " reçoit, sans création préalable."),
-      el("li", {}, el("strong", {}, "Rien n'est privé"), " : tout inscrit qui connaît l'adresse lit la boîte."),
-      el("li", {}, "Chaque mail est supprimé 1 h après réception, 20 mails au plus par boîte."),
+      "section",
+      { class: "page etroite" },
+      el("h1", {}, "Ouvrir une boîte"),
+      el(
+        "form",
+        {
+          class: "ouverture",
+          novalidate: true,
+          onsubmit: (e: Event) => {
+            e.preventDefault();
+            const nom = normaliserBoite(champ.value);
+            if (!nom) {
+              champ.setAttribute("aria-invalid", "true");
+              aide.classList.add("erreur");
+              aide.textContent = "Ce nom n'est pas valide : lettres minuscules, chiffres, « . », « _ » ou « - », 64 caractères au plus.";
+              champ.focus();
+              return;
+            }
+            ouvrir(nom);
+          },
+        },
+        el("label", { for: "nom-boite" }, "Adresse"),
+        el("div", { class: "groupe-saisie" }, champ, el("span", { class: "suffixe" }, `@${config.domaine}`)),
+        aide,
+        el(
+          "div",
+          { class: "actions" },
+          el("button", { type: "submit", class: "principal" }, "Ouvrir la boîte"),
+          el("button", { type: "button", onclick: () => ouvrir(nomAleatoire()) }, icone("hasard"), "Nom au hasard"),
+        ),
+      ),
+      el(
+        "p",
+        { class: "note" },
+        "Les boîtes ne sont pas privées : tout inscrit qui connaît l'adresse la lit. Chaque mail est supprimé 1 h après réception.",
+      ),
     ),
   );
   champ.focus();
+  return () => undefined;
 }

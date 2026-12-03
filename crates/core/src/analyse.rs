@@ -94,7 +94,11 @@ pub fn contenu(eml: &[u8]) -> Option<Contenu> {
     Some(Contenu {
         en_tetes,
         texte: message.body_text(0).map(|t| t.into_owned()),
-        html: message.body_html(0).map(|t| t.into_owned()),
+        html: message
+            .html_part(0)
+            .filter(|partie| partie.is_text_html())
+            .and_then(|_| message.body_html(0))
+            .map(|t| t.into_owned()),
         pieces_jointes,
     })
 }
@@ -129,6 +133,7 @@ mod tests {
     fn lit_le_contenu_et_les_pieces_jointes() {
         let c = contenu(MAIL).expect("mail lisible");
         assert_eq!(c.texte.as_deref().map(str::trim), Some("Bonjour"));
+        assert!(c.html.is_none());
         assert_eq!(c.pieces_jointes.len(), 1);
         assert_eq!(c.pieces_jointes[0].nom, "a.csv");
         assert_eq!(c.pieces_jointes[0].type_mime, "text/csv");
@@ -136,6 +141,14 @@ mod tests {
         let f = piece_jointe(MAIL, 0).expect("pièce jointe");
         assert_eq!(f.octets, b"x,y");
         assert!(piece_jointe(MAIL, 1).is_none());
+    }
+
+    #[test]
+    fn garde_la_partie_html() {
+        let mail = b"Subject: x\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=\"b\"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nCode 42\r\n--b\r\nContent-Type: text/html\r\n\r\n<p>Code <b>42</b></p>\r\n--b--\r\n";
+        let c = contenu(mail).expect("mail lisible");
+        assert!(c.html.as_deref().is_some_and(|h| h.contains("<b>42</b>")));
+        assert_eq!(c.texte.as_deref().map(str::trim), Some("Code 42"));
     }
 
     #[test]

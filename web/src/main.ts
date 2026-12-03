@@ -1,61 +1,110 @@
 import "./style.css";
-import { connecte, creerCompte, email, initialiser, seConnecter, seDeconnecter } from "./auth";
+import { connecte, email, initialiser, seDeconnecter } from "./auth";
+import { config } from "./config";
 import { el, vider } from "./dom";
+import { icone } from "./icones";
+import { normaliserBoite } from "./noms";
 import { accueil } from "./vues/accueil";
 import { boite } from "./vues/boite";
 import { cles } from "./vues/cles";
-import { mail } from "./vues/mail";
+import { connexion } from "./vues/connexion";
 
 const app = document.getElementById("app") as HTMLElement;
-const navigation = document.getElementById("navigation") as HTMLElement;
+const barre = document.getElementById("barre") as HTMLElement;
 let nettoyer: (() => void) | void;
+let vueBoite: { nom: string; selectionner: (id: string | null) => void; fermer: () => void } | null = null;
 
-function navigationConnectee(): void {
-  vider(
-    navigation,
-    el("a", { href: "#/cles" }, "Clés API"),
-    el("span", { class: "compte" }, email() ?? ""),
-    el("button", { type: "button", onclick: () => void seDeconnecter() }, "Déconnexion"),
+function champAller(nomActuel: string | null): HTMLFormElement {
+  const champ = el("input", {
+    type: "text",
+    name: "boite",
+    class: "champ-aller",
+    autocomplete: "off",
+    spellcheck: "false",
+    placeholder: "Aller à une boîte",
+    "aria-label": "Aller à une boîte",
+    value: nomActuel ?? undefined,
+  });
+  return el(
+    "form",
+    {
+      class: "aller",
+      role: "search",
+      onsubmit: (e: Event) => {
+        e.preventDefault();
+        const nom = normaliserBoite(champ.value);
+        if (nom) window.location.hash = `#/b/${encodeURIComponent(nom)}`;
+        else champ.setAttribute("aria-invalid", "true");
+      },
+    },
+    champ,
+    el("span", { class: "suffixe" }, `@${config.domaine}`),
   );
 }
 
-function pageConnexion(): void {
-  vider(navigation);
+function dessinerBarre(page: string, nomActuel: string | null): void {
+  if (!connecte()) {
+    vider(barre, el("a", { class: "marque", href: "#/" }, icone("boite", 20), "Buvard"));
+    return;
+  }
   vider(
-    app,
-    el("h1", {}, el("span", { class: "accent" }, "Mail jetable"), ", en réception seule"),
+    barre,
+    el("a", { class: "marque", href: "#/" }, icone("boite", 20), "Buvard"),
+    page === "accueil" ? el("span", { class: "espace" }) : champAller(nomActuel),
     el(
-      "p",
-      {},
-      "Recevez des mails sur n'importe quelle adresse du domaine, lisez-les ici ou par API, ils disparaissent au bout d'1 h. Un compte est nécessaire pour lire les boîtes.",
-    ),
-    el(
-      "div",
-      { class: "actions" },
-      el("button", { type: "button", class: "principal", onclick: () => void seConnecter() }, "Se connecter"),
-      el("button", { type: "button", onclick: () => void creerCompte() }, "Créer un compte"),
+      "nav",
+      { class: "navigation", "aria-label": "Compte" },
+      el("a", { href: "#/cles", "aria-current": page === "cles" ? "page" : undefined }, icone("cle"), el("span", {}, "Clés API")),
+      el("span", { class: "compte", title: email() ?? "" }, email() ?? ""),
+      el(
+        "button",
+        { type: "button", class: "discret", onclick: () => void seDeconnecter(), title: "Se déconnecter" },
+        icone("sortie"),
+        el("span", { class: "masque-etroit" }, "Déconnexion"),
+      ),
     ),
   );
 }
 
 function router(): void {
-  if (typeof nettoyer === "function") nettoyer();
-  nettoyer = undefined;
+  const morceaux = window.location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
   if (!connecte()) {
-    pageConnexion();
+    vueBoite?.fermer();
+    vueBoite = null;
+    dessinerBarre("connexion", null);
+    vider(app);
+    connexion(app);
     return;
   }
-  navigationConnectee();
+  if (morceaux[0] === "b" && morceaux[1]) {
+    const nom = normaliserBoite(morceaux[1]);
+    if (!nom) {
+      window.location.hash = "#/";
+      return;
+    }
+    const id = morceaux[2] === "m" ? (morceaux[3] ?? null) : (morceaux[2] ?? null);
+    if (vueBoite && vueBoite.nom === nom) {
+      vueBoite.selectionner(id);
+      return;
+    }
+    if (typeof nettoyer === "function") nettoyer();
+    vueBoite?.fermer();
+    dessinerBarre("boite", nom);
+    vider(app);
+    vueBoite = boite(app, nom, id);
+    nettoyer = undefined;
+    return;
+  }
+  if (typeof nettoyer === "function") nettoyer();
+  vueBoite?.fermer();
+  vueBoite = null;
   vider(app);
-  const morceaux = window.location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
-  if (morceaux[0] === "b" && morceaux[1] && morceaux[2] === "m" && morceaux[3]) {
-    nettoyer = mail(app, morceaux[1], morceaux[3]);
-  } else if (morceaux[0] === "b" && morceaux[1]) {
-    nettoyer = boite(app, morceaux[1]);
-  } else if (morceaux[0] === "cles") {
-    cles(app);
+  if (morceaux[0] === "cles") {
+    dessinerBarre("cles", null);
+    nettoyer = cles(app);
   } else {
-    accueil(app);
+    dessinerBarre("accueil", null);
+    nettoyer = accueil(app);
   }
   window.scrollTo(0, 0);
 }

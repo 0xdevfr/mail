@@ -56,6 +56,7 @@ export interface OptionsFlux {
   jeton: () => Promise<string | null>;
   surEvenement: (evenement: EvenementSse) => void;
   surConnexion: () => void;
+  surCoupure: () => void;
   signal: AbortSignal;
 }
 
@@ -84,6 +85,8 @@ export async function ecouter(options: OptionsFlux): Promise<void> {
     } catch {
       if (options.signal.aborted) return;
     }
+    if (options.signal.aborted) return;
+    options.surCoupure();
     await new Promise((resoudre) => setTimeout(resoudre, attente));
     attente = Math.min(attente * 2, 30000);
   }

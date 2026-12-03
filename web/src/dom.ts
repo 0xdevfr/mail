@@ -32,15 +32,57 @@ export function vider(element: Element, ...enfants: Enfant[]): void {
   }
 }
 
+export function libelle(bouton: HTMLElement): HTMLElement {
+  return (bouton.querySelector(".libelle") as HTMLElement | null) ?? bouton;
+}
+
 export async function copier(texte: string, bouton: HTMLButtonElement): Promise<void> {
-  const libelle = bouton.textContent;
+  const cible = libelle(bouton);
+  const avant = cible.textContent;
   try {
     await navigator.clipboard.writeText(texte);
-    bouton.textContent = "Copié";
+    cible.textContent = "Copié";
+    bouton.dataset.etat = "fait";
   } catch {
-    bouton.textContent = "Copie impossible";
+    cible.textContent = "Copie impossible";
   }
   setTimeout(() => {
-    bouton.textContent = libelle;
-  }, 1500);
+    cible.textContent = avant;
+    delete bouton.dataset.etat;
+  }, 1600);
+}
+
+export function confirmerAuSecondClic(
+  bouton: HTMLButtonElement,
+  texteConfirmation: string,
+  action: () => Promise<void>,
+): void {
+  const cible = libelle(bouton);
+  const initial = cible.textContent ?? "";
+  let minuterie: number | undefined;
+  const reinitialiser = () => {
+    delete bouton.dataset.confirmer;
+    cible.textContent = initial;
+  };
+  bouton.addEventListener("click", async () => {
+    if (bouton.dataset.confirmer !== "oui") {
+      bouton.dataset.confirmer = "oui";
+      cible.textContent = texteConfirmation;
+      window.clearTimeout(minuterie);
+      minuterie = window.setTimeout(reinitialiser, 4000);
+      return;
+    }
+    window.clearTimeout(minuterie);
+    bouton.disabled = true;
+    try {
+      await action();
+    } finally {
+      bouton.disabled = false;
+      reinitialiser();
+    }
+  });
+  bouton.addEventListener("blur", () => {
+    window.clearTimeout(minuterie);
+    reinitialiser();
+  });
 }

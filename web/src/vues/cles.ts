@@ -1,48 +1,57 @@
 import { Cle, creerCle, ErreurApi, listerCles, revoquerCle } from "../api";
 import { config } from "../config";
-import { copier, el, vider } from "../dom";
-import { depuis } from "../temps";
+import { confirmerAuSecondClic, copier, el, vider } from "../dom";
+import { icone } from "../icones";
+import { dateComplete, depuis } from "../temps";
 
-const message = (e: unknown) => (e instanceof ErreurApi ? e.message : "Action impossible.");
+const message = (e: unknown, defaut: string) => (e instanceof ErreurApi ? e.message : defaut);
 
-export function cles(racine: HTMLElement): void {
-  const liste = el("ul", { class: "liste-cles" });
-  const etat = el("p", { class: "etat" }, "Chargement…");
-  const nouvelle = el("div", { class: "nouvelle-cle", "aria-live": "polite" });
-  const champ = el("input", { id: "nom-cle", type: "text", maxlength: "64", required: true, placeholder: "ex. : CI GitHub" });
+export function cles(racine: HTMLElement): () => void {
+  let actif = true;
+  const zone = el("div", { class: "zone-cles" });
+  const nouvelle = el("div", { "aria-live": "polite" });
+  const erreurCreation = el("p", { class: "erreur", role: "alert" });
+  const champ = el("input", { id: "nom-cle", type: "text", maxlength: "64", required: true, autocomplete: "off", placeholder: "CI GitHub, poste de Paul…" });
+  const boutonCreer = el("button", { type: "submit", class: "principal" }, "Créer la clé");
 
-  const afficher = (cles: Cle[]) => {
-    etat.textContent = cles.length ? "" : "Aucune clé active.";
+  const exemple = `curl -H "Authorization: Bearer bvd_…" \\\n  "${config.api}/v1/boxes/<nom>/messages"`;
+
+  const dessiner = (liste: Cle[]) => {
+    if (liste.length === 0) {
+      vider(zone, el("p", { class: "calme" }, "Aucune clé active. Créez-en une pour lire les boîtes depuis vos scripts ou votre CI."));
+      return;
+    }
     vider(
-      liste,
-      ...cles.map((c) =>
+      zone,
+      el(
+        "table",
+        { class: "tableau" },
+        el("thead", {}, el("tr", {}, el("th", { scope: "col" }, "Nom"), el("th", { scope: "col" }, "Clé"), el("th", { scope: "col" }, "Créée"), el("th", { scope: "col" }, "Dernière utilisation"), el("th", { scope: "col" }, el("span", { class: "visuellement-cache" }, "Actions")))),
         el(
-          "li",
+          "tbody",
           {},
-          el("span", { class: "nom" }, c.nom),
-          el("code", {}, `${c.prefixe}…`),
-          el(
-            "span",
-            { class: "meta" },
-            `créée ${depuis(new Date(c.cree_le))} · ${c.derniere_utilisation ? `utilisée ${depuis(new Date(c.derniere_utilisation))}` : "jamais utilisée"}`,
-          ),
-          el(
-            "button",
-            {
-              type: "button",
-              class: "danger",
-              onclick: async () => {
-                if (!window.confirm(`Révoquer la clé « ${c.nom} » ? Elle cessera de fonctionner immédiatement.`)) return;
-                try {
-                  await revoquerCle(c.id);
-                  await charger();
-                } catch (e) {
-                  window.alert(message(e));
-                }
-              },
-            },
-            "Révoquer",
-          ),
+          ...liste.map((c) => {
+            const revoquer = el("button", { type: "button", class: "danger-discret" }, el("span", { class: "libelle" }, "Révoquer"));
+            confirmerAuSecondClic(revoquer, "Confirmer", async () => {
+              try {
+                await revoquerCle(c.id);
+                await charger();
+              } catch (e) {
+                window.alert(message(e, "Révocation impossible, réessayez."));
+              }
+            });
+            const cree = new Date(c.cree_le);
+            const utilisee = c.derniere_utilisation ? new Date(c.derniere_utilisation) : null;
+            return el(
+              "tr",
+              {},
+              el("td", { class: "nom-cle" }, c.nom),
+              el("td", {}, el("code", {}, `${c.prefixe}…`)),
+              el("td", { "data-libelle": "Créée" }, el("time", { datetime: c.cree_le, title: dateComplete(cree) }, depuis(cree))),
+              el("td", { "data-libelle": "Utilisée" }, utilisee ? el("time", { datetime: c.derniere_utilisation ?? "", title: dateComplete(utilisee) }, depuis(utilisee)) : el("span", { class: "calme" }, "Jamais")),
+              el("td", { class: "cellule-action" }, revoquer),
+            );
+          }),
         ),
       ),
     );
@@ -50,53 +59,75 @@ export function cles(racine: HTMLElement): void {
 
   const charger = async () => {
     try {
-      afficher(await listerCles());
+      const liste = await listerCles();
+      if (actif) dessiner(liste);
     } catch (e) {
-      etat.textContent = message(e);
+      if (actif) vider(zone, el("div", { class: "vide" }, el("p", { class: "erreur" }, message(e, "Chargement impossible.")), el("button", { type: "button", onclick: () => void charger() }, "Réessayer")));
     }
   };
 
   const formulaire = el(
     "form",
     {
-      class: "creation-cle",
+      class: "creation",
       onsubmit: async (e: Event) => {
         e.preventDefault();
+        erreurCreation.textContent = "";
+        if (!champ.value.trim()) {
+          erreurCreation.textContent = "Donnez un nom à la clé pour la reconnaître plus tard.";
+          champ.focus();
+          return;
+        }
+        boutonCreer.disabled = true;
         try {
           const cle = await creerCle(champ.value);
           champ.value = "";
-          const bouton = el("button", { type: "button" }, "Copier");
-          bouton.addEventListener("click", () => copier(cle.secret, bouton));
+          const bouton = el("button", { type: "button", class: "copier" }, icone("copier"), el("span", { class: "libelle" }, "Copier"));
+          bouton.addEventListener("click", () => void copier(cle.secret, bouton));
           vider(
             nouvelle,
-            el("p", {}, el("strong", {}, "Copiez cette clé maintenant"), " : elle ne sera plus jamais affichée."),
-            el("div", { class: "secret" }, el("code", { class: "accent" }, cle.secret), bouton),
+            el(
+              "div",
+              { class: "secret" },
+              el("p", {}, el("strong", {}, `Clé « ${cle.nom} » créée.`), " Copiez-la maintenant : elle ne sera plus jamais affichée."),
+              el("div", { class: "ligne-secret" }, el("code", {}, cle.secret), bouton),
+            ),
           );
           await charger();
         } catch (err) {
-          vider(nouvelle, el("p", { class: "erreur" }, message(err)));
+          erreurCreation.textContent = message(err, "Création impossible, réessayez.");
+        } finally {
+          boutonCreer.disabled = false;
         }
       },
     },
     el("label", { for: "nom-cle" }, "Nom de la nouvelle clé"),
-    el("div", { class: "ligne-saisie" }, champ, el("button", { type: "submit", class: "principal" }, "Créer")),
+    el("div", { class: "groupe-action" }, champ, boutonCreer),
+    erreurCreation,
   );
 
   racine.append(
-    el("h1", {}, el("span", { class: "accent" }, "Clés API")),
     el(
-      "p",
-      { class: "rappel" },
-      "Envoyez la clé dans l'en-tête ",
-      el("code", {}, "Authorization: Bearer bvd_…"),
-      ". Contrat : ",
-      el("a", { href: `${config.api}/v1/openapi.json`, target: "_blank", rel: "noopener noreferrer" }, "OpenAPI"),
-      ".",
+      "section",
+      { class: "page" },
+      el("h1", {}, "Clés API"),
+      el(
+        "p",
+        { class: "chapo" },
+        "Une clé lit toutes les boîtes, comme votre compte, mais ne peut pas créer d'autres clés. Contrat complet : ",
+        el("a", { href: `${config.api}/v1/openapi.json`, target: "_blank", rel: "noopener noreferrer" }, "OpenAPI"),
+        ".",
+      ),
+      formulaire,
+      nouvelle,
+      zone,
+      el("h2", {}, "Utilisation"),
+      el("pre", { class: "commande" }, el("code", {}, exemple)),
     ),
-    formulaire,
-    nouvelle,
-    etat,
-    liste,
   );
+  vider(zone, el("div", { class: "squelette-tableau", "aria-busy": "true" }, el("span", { class: "os os-ligne" }), el("span", { class: "os os-ligne" }), el("span", { class: "os os-ligne court" })));
   void charger();
+  return () => {
+    actif = false;
+  };
 }
