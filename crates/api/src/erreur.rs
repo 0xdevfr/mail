@@ -68,8 +68,8 @@ impl ErreurApi {
     }
 }
 
-impl From<buvard_core::stockage::ErreurStockage> for ErreurApi {
-    fn from(erreur: buvard_core::stockage::ErreurStockage) -> Self {
+impl From<oxlab_core::stockage::ErreurStockage> for ErreurApi {
+    fn from(erreur: oxlab_core::stockage::ErreurStockage) -> Self {
         Self::interne(erreur)
     }
 }

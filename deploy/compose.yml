@@ -1,4 +1,4 @@
-name: buvard
+name: oxlab
 
 services:
   smtp:
@@ -6,7 +6,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.rust
       args:
-        BINAIRE: buvard-smtp
+        BINAIRE: oxlab-smtp
     restart: unless-stopped
     ports:
       - "25:2525"
@@ -29,15 +29,15 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile.rust
       args:
-        BINAIRE: buvard-api
+        BINAIRE: oxlab-api
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgres://buvard:${POSTGRES_MOT_DE_PASSE:?}@postgres:5432/buvard
+      DATABASE_URL: postgres://oxlab:${POSTGRES_MOT_DE_PASSE:?}@postgres:5432/oxlab
       REDIS_URL: redis://redis:6379
       KEYCLOAK_URL: ${KEYCLOAK_URL:?KEYCLOAK_URL manquant}
       KEYCLOAK_REALM: jetable
-      KEYCLOAK_CLIENT_WEB: buvard-web
-      KEYCLOAK_CLIENT_API: buvard-api
+      KEYCLOAK_CLIENT_WEB: oxlab-web
+      KEYCLOAK_CLIENT_API: oxlab-api
       KEYCLOAK_SECRET_API: ${KEYCLOAK_SECRET_API:?KEYCLOAK_SECRET_API manquant}
       ORIGINES_AUTORISEES: https://${HOTE_WEB:-mail.oxlab.fr}
       LIMITE_PAR_CLE: ${LIMITE_PAR_CLE:-120}
@@ -53,10 +53,10 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=dokploy-network
-      - traefik.http.routers.buvard-api.rule=Host(`${HOTE_API:-api.mail.oxlab.fr}`)
-      - traefik.http.routers.buvard-api.entrypoints=websecure
-      - traefik.http.routers.buvard-api.tls.certresolver=letsencrypt
-      - traefik.http.services.buvard-api.loadbalancer.server.port=8080
+      - traefik.http.routers.oxlab-api.rule=Host(`${HOTE_API:-api.mail.oxlab.fr}`)
+      - traefik.http.routers.oxlab-api.entrypoints=websecure
+      - traefik.http.routers.oxlab-api.tls.certresolver=letsencrypt
+      - traefik.http.services.oxlab-api.loadbalancer.server.port=8080
 
   web:
     build:
@@ -64,20 +64,20 @@ services:
       dockerfile: deploy/Dockerfile.web
     restart: unless-stopped
     environment:
-      BUVARD_API: https://${HOTE_API:-api.mail.oxlab.fr}
-      BUVARD_KEYCLOAK: ${KEYCLOAK_URL}/realms/jetable
-      BUVARD_KEYCLOAK_ORIGINE: ${KEYCLOAK_URL}
-      BUVARD_CLIENT: buvard-web
-      BUVARD_DOMAINE: ${DOMAINE_RECEPTION:-in.oxlab.fr}
+      OXLAB_API: https://${HOTE_API:-api.mail.oxlab.fr}
+      OXLAB_KEYCLOAK: ${KEYCLOAK_URL}/realms/jetable
+      OXLAB_KEYCLOAK_ORIGINE: ${KEYCLOAK_URL}
+      OXLAB_CLIENT: oxlab-web
+      OXLAB_DOMAINE: ${DOMAINE_RECEPTION:-in.oxlab.fr}
     networks:
       - dokploy-network
     labels:
       - traefik.enable=true
       - traefik.docker.network=dokploy-network
-      - traefik.http.routers.buvard-web.rule=Host(`${HOTE_WEB:-mail.oxlab.fr}`)
-      - traefik.http.routers.buvard-web.entrypoints=websecure
-      - traefik.http.routers.buvard-web.tls.certresolver=letsencrypt
-      - traefik.http.services.buvard-web.loadbalancer.server.port=8080
+      - traefik.http.routers.oxlab-web.rule=Host(`${HOTE_WEB:-mail.oxlab.fr}`)
+      - traefik.http.routers.oxlab-web.entrypoints=websecure
+      - traefik.http.routers.oxlab-web.tls.certresolver=letsencrypt
+      - traefik.http.services.oxlab-web.loadbalancer.server.port=8080
 
   redis:
     image: redis:7-alpine
@@ -90,9 +90,9 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: buvard
+      POSTGRES_USER: oxlab
       POSTGRES_PASSWORD: ${POSTGRES_MOT_DE_PASSE:?}
-      POSTGRES_DB: buvard
+      POSTGRES_DB: oxlab
     volumes:
       - postgres:/var/lib/postgresql/data
     networks:

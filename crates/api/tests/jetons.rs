@@ -1,8 +1,8 @@
 use axum::Json;
 use axum::routing::get;
-use buvard_api::auth::{Jetons, JetonsKeycloak, ReglagesKeycloak};
 use jsonwebtoken::jwk::{Jwk, JwkSet};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
+use oxlab_api::auth::{Jetons, JetonsKeycloak, ReglagesKeycloak};
 use serde_json::json;
 
 const CLE: &[u8] = include_bytes!("cle_rsa_de_test.pem");
@@ -45,8 +45,8 @@ async fn verifie_les_jetons_keycloak() {
         ReglagesKeycloak {
             url,
             realm: "jetable".into(),
-            client_web: "buvard-web".into(),
-            client_api: "buvard-api".into(),
+            client_web: "oxlab-web".into(),
+            client_api: "oxlab-api".into(),
             secret_api: String::new(),
         },
         reqwest::Client::new(),
@@ -55,7 +55,7 @@ async fn verifie_les_jetons_keycloak() {
 
     let valide = signer(
         "k1",
-        json!({ "sub": "u1", "azp": "buvard-web", "iss": emetteur, "exp": futur }),
+        json!({ "sub": "u1", "azp": "oxlab-web", "iss": emetteur, "exp": futur }),
     );
     assert_eq!(jetons.verifier(&valide).await.as_deref(), Some("u1"));
 
@@ -67,25 +67,25 @@ async fn verifie_les_jetons_keycloak() {
 
     let autre_realm = signer(
         "k1",
-        json!({ "sub": "u1", "azp": "buvard-web", "iss": "https://x/realms/plbls", "exp": futur }),
+        json!({ "sub": "u1", "azp": "oxlab-web", "iss": "https://x/realms/plbls", "exp": futur }),
     );
     assert_eq!(jetons.verifier(&autre_realm).await, None);
 
     let expire = signer(
         "k1",
-        json!({ "sub": "u1", "azp": "buvard-web", "iss": emetteur, "exp": 1000 }),
+        json!({ "sub": "u1", "azp": "oxlab-web", "iss": emetteur, "exp": 1000 }),
     );
     assert_eq!(jetons.verifier(&expire).await, None);
 
     let kid_inconnu = signer(
         "k2",
-        json!({ "sub": "u1", "azp": "buvard-web", "iss": emetteur, "exp": futur }),
+        json!({ "sub": "u1", "azp": "oxlab-web", "iss": emetteur, "exp": futur }),
     );
     assert_eq!(jetons.verifier(&kid_inconnu).await, None);
 
     let hmac = jsonwebtoken::encode(
         &Header::new(Algorithm::HS256),
-        &json!({ "sub": "u1", "azp": "buvard-web", "iss": emetteur, "exp": futur }),
+        &json!({ "sub": "u1", "azp": "oxlab-web", "iss": emetteur, "exp": futur }),
         &EncodingKey::from_secret(b"secret").unwrap(),
     )
     .unwrap();

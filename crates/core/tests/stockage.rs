@@ -1,4 +1,4 @@
-use buvard_core::stockage::{Ecriture, NouveauMail, Reglages, Stockage};
+use oxlab_core::stockage::{Ecriture, NouveauMail, Reglages, Stockage};
 
 static VERROU: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 

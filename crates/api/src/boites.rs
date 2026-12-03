@@ -7,10 +7,10 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use buvard_core::analyse::{self, Champ, PieceJointe};
-use buvard_core::boite::normaliser;
-use buvard_core::stockage::Resume;
 use futures_util::Stream;
+use oxlab_core::analyse::{self, Champ, PieceJointe};
+use oxlab_core::boite::normaliser;
+use oxlab_core::stockage::Resume;
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast::error::RecvError;
 

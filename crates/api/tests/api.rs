@@ -4,11 +4,11 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use buvard_api::auth::{Avenir, Comptes, Jetons};
-use buvard_api::limites::{Limites, ReglagesLimites};
-use buvard_api::{Etat, MIGRATIONS, routeur};
-use buvard_core::stockage::{Ecriture, NouveauMail, Reglages, Stockage};
 use http_body_util::BodyExt;
+use oxlab_api::auth::{Avenir, Comptes, Jetons};
+use oxlab_api::limites::{Limites, ReglagesLimites};
+use oxlab_api::{Etat, MIGRATIONS, routeur};
+use oxlab_core::stockage::{Ecriture, NouveauMail, Reglages, Stockage};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -67,7 +67,7 @@ async fn banc(limite_par_cle: u32) -> Option<Banc> {
         )),
         stockage: stockage.clone(),
         base,
-        arrivees: buvard_core::diffusion::demarrer(redis),
+        arrivees: oxlab_core::diffusion::demarrer(redis),
         jetons: Arc::new(JetonsFactices),
         comptes: Arc::clone(&comptes) as Arc<dyn Comptes>,
         proxy_de_confiance: true,
@@ -108,7 +108,7 @@ async fn appel(
 }
 
 async fn deposer(stockage: &Stockage, boite: &str, eml: &str) -> String {
-    let en_tete = buvard_core::analyse::en_tete(eml.as_bytes());
+    let en_tete = oxlab_core::analyse::en_tete(eml.as_bytes());
     match stockage
         .ecrire(NouveauMail {
             boite,
@@ -250,7 +250,7 @@ async fn cycle_de_vie_des_cles() {
     assert_eq!(statut, StatusCode::CREATED);
     let secret = corps["secret"].as_str().unwrap().to_string();
     let id = corps["id"].as_str().unwrap().to_string();
-    assert!(secret.starts_with("bvd_"));
+    assert!(secret.starts_with("oxl_"));
     assert_eq!(corps["nom"], "CI");
     assert_eq!(corps["prefixe"], &secret[..8]);
 
@@ -325,7 +325,7 @@ async fn cycle_de_vie_des_cles() {
         &b.app,
         "GET",
         "/v1/boxes/toto/messages",
-        Some("bvd_inconnue"),
+        Some("oxl_inconnue"),
         None,
     )
     .await;

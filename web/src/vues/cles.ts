@@ -14,7 +14,7 @@ export function cles(racine: HTMLElement): () => void {
   const champ = el("input", { id: "nom-cle", type: "text", maxlength: "64", required: true, autocomplete: "off", placeholder: "CI GitHub, poste de Paul…" });
   const boutonCreer = el("button", { type: "submit", class: "principal" }, "Créer la clé");
 
-  const exemple = `curl -H "Authorization: Bearer bvd_…" \\\n  "${config.api}/v1/boxes/<nom>/messages"`;
+  const exemple = `curl -H "Authorization: Bearer oxl_…" \\\n  "${config.api}/v1/boxes/<nom>/messages"`;
 
   const dessiner = (liste: Cle[]) => {
     if (liste.length === 0) {

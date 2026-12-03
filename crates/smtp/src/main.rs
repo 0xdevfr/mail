@@ -11,8 +11,8 @@ use anyhow::Context;
 use axum::Router;
 use axum::extract::State;
 use axum::routing::get;
-use buvard_core::analyse::EnTete;
-use buvard_core::stockage::{Ecriture, NouveauMail, Reglages as ReglagesStockage, Stockage};
+use oxlab_core::analyse::EnTete;
+use oxlab_core::stockage::{Ecriture, NouveauMail, Reglages as ReglagesStockage, Stockage};
 use tokio::net::TcpListener;
 
 use crate::connexions::Connexions;

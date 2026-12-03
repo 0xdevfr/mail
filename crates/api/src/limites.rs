@@ -64,7 +64,7 @@ impl Limites {
     async fn compter(&self, cle: &str, max: u32) -> Result<(), ErreurApi> {
         let attente: u64 = Script::new(SCRIPT_FENETRE)
             .key(format!("rl:{cle}"))
-            .arg(buvard_core::stockage::en_ms(time::OffsetDateTime::now_utc()))
+            .arg(oxlab_core::stockage::en_ms(time::OffsetDateTime::now_utc()))
             .arg(self.reglages.fenetre_secondes * 1000)
             .arg(max)
             .arg(uuid::Uuid::new_v4().to_string())

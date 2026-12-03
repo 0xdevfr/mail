@@ -7,7 +7,7 @@ RUN cargo build --release --locked -p ${BINAIRE} && cp target/release/${BINAIRE}
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 buvard
-COPY --from=construction /binaire /usr/local/bin/buvard
-USER buvard
-ENTRYPOINT ["/usr/local/bin/buvard"]
+    && useradd --system --uid 10001 oxlab
+COPY --from=construction /binaire /usr/local/bin/oxlab
+USER oxlab
+ENTRYPOINT ["/usr/local/bin/oxlab"]

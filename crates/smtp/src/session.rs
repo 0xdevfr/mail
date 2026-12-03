@@ -3,9 +3,9 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use buvard_core::analyse::{self, EnTete};
-use buvard_core::boite::{RefusAdresse, boite_depuis_adresse};
-use buvard_core::limites::{DESTINATAIRES_MAX, TAILLE_MAX_MAIL};
+use oxlab_core::analyse::{self, EnTete};
+use oxlab_core::boite::{RefusAdresse, boite_depuis_adresse};
+use oxlab_core::limites::{DESTINATAIRES_MAX, TAILLE_MAX_MAIL};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio_rustls::TlsAcceptor;
 
@@ -287,7 +287,7 @@ impl<D: Depots> Session<'_, D> {
             .filter(|c| c.is_ascii_graphic())
             .collect();
         format!(
-            "Received: from {helo} ([{ip}])\r\n\tby {hote} (Buvard) with {protocole} id {id};\r\n\t{date}\r\n",
+            "Received: from {helo} ([{ip}])\r\n\tby {hote} (oxlab) with {protocole} id {id};\r\n\t{date}\r\n",
             ip = self.ip,
             hote = self.reglages.nom_hote,
             id = self.id,
@@ -406,7 +406,7 @@ impl<D: Depots> Session<'_, D> {
     }
 
     async fn boucle(&mut self) -> std::io::Result<()> {
-        let accueil = format!("{} ESMTP Buvard", self.reglages.nom_hote);
+        let accueil = format!("{} ESMTP oxlab", self.reglages.nom_hote);
         self.repondre(220, &accueil).await?;
         loop {
             if self.erreurs >= ERREURS_MAX {

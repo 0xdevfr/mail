@@ -1,4 +1,4 @@
-# Surface : UI web de Buvard (toutes les pages)
+# Surface : UI web d'oxlab (toutes les pages)
 
 Mode : Operate. Tâche : ouvrir une boîte, voir arriver un mail, le lire, copier un code ; gérer ses clés API.
 
@@ -10,7 +10,7 @@ OWN-WORLD : neutres froids légèrement bleutés, une seconde couche neutre pour
 
 STORY : je tape un nom ou j'en tire un au hasard, je copie l'adresse, le mail arrive en tête sans recharger, je l'ouvre, je copie le code, il s'efface au bout d'une heure.
 
-FIRST VIEWPORT : barre supérieure (Buvard, champ « aller à une boîte », Clés API, compte) ; à gauche l'en-tête de boîte (adresse en chasse fixe, Copier, indicateur En direct, compteur n/20) puis la liste ; à droite le mail ouvert ou, boîte vide, l'adresse et l'exemple d'API pour attendre un mail.
+FIRST VIEWPORT : barre supérieure (oxlab, champ « aller à une boîte », Clés API, compte) ; à gauche l'en-tête de boîte (adresse en chasse fixe, Copier, indicateur En direct, compteur n/20) puis la liste ; à droite le mail ouvert ou, boîte vide, l'adresse et l'exemple d'API pour attendre un mail.
 
 FORM : voie standard (standing exit) ; seed: none (pinned) « Standard du marché », barre de finition « Mailpit / Mailtrap ».
 

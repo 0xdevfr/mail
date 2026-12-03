@@ -138,7 +138,7 @@ export function boite(racine: HTMLElement, nom: string, idInitial: string | null
       return;
     }
     if (mails.length === 0) {
-      const commande = `curl -H "Authorization: Bearer $BUVARD_CLE" \\\n  "${config.api}/v1/boxes/${nom}/wait?timeout=30"`;
+      const commande = `curl -H "Authorization: Bearer $OXLAB_CLE" \\\n  "${config.api}/v1/boxes/${nom}/wait?timeout=30"`;
       vider(
         lecteur,
         el(

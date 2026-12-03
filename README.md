@@ -1,4 +1,4 @@
-# Buvard
+# oxlab
 
 Mail jetable en réception seule, outil de la marque oxlab.fr : toute adresse `*@in.oxlab.fr` reçoit, chaque mail vit 1 h, et un compte Keycloak (realm `jetable`) est nécessaire pour lire, par l'UI web ou par une API à clé.
 
@@ -14,9 +14,9 @@ La racine `oxlab.fr` reste libre pour les autres outils.
 
 | Composant | Dossier | Rôle |
 | --- | --- | --- |
-| `buvard-core` | `crates/core` | Noms de boîte, limites, stockage Redis (scripts Lua), analyse des mails, diffusion pub/sub |
-| `buvard-smtp` | `crates/smtp` | Serveur SMTP en réception seule (port 25), purge chaque minute, métriques Prometheus |
-| `buvard-api` | `crates/api` | API REST Axum : boîtes, long-polling, SSE, clés API, OpenAPI |
+| `oxlab-core` | `crates/core` | Noms de boîte, limites, stockage Redis (scripts Lua), analyse des mails, diffusion pub/sub |
+| `oxlab-smtp` | `crates/smtp` | Serveur SMTP en réception seule (port 25), purge chaque minute, métriques Prometheus |
+| `oxlab-api` | `crates/api` | API REST Axum : boîtes, long-polling, SSE, clés API, OpenAPI |
 | UI web | `web` | Vite + TypeScript, servie par nginx |
 | Déploiement | `deploy` | Dockerfiles, `compose.yml` pour Dokploy, realm et thème Keycloak |
 
@@ -39,7 +39,7 @@ Prérequis : Rust stable, Node 22, Redis et Postgres locaux.
 
 ```bash
 export TEST_REDIS_URL=redis://127.0.0.1:6379/15
-export TEST_DATABASE_URL=postgres://buvard:buvard@127.0.0.1/buvard_test
+export TEST_DATABASE_URL=postgres://oxlab:oxlab@127.0.0.1/oxlab_test
 scripts/check.sh
 ```
 
@@ -48,8 +48,8 @@ Sans `TEST_REDIS_URL` et `TEST_DATABASE_URL`, les tests d'intégration sont igno
 Lancer en local :
 
 ```bash
-SMTP_DOMAINE=in.localhost cargo run -p buvard-smtp
-DATABASE_URL=postgres://… KEYCLOAK_URL=http://localhost:8180 KEYCLOAK_SECRET_API=… ORIGINES_AUTORISEES=http://localhost:5173 cargo run -p buvard-api
+SMTP_DOMAINE=in.localhost cargo run -p oxlab-smtp
+DATABASE_URL=postgres://… KEYCLOAK_URL=http://localhost:8180 KEYCLOAK_SECRET_API=… ORIGINES_AUTORISEES=http://localhost:5173 cargo run -p oxlab-api
 cd web && npm run dev
 ```
 
@@ -79,8 +79,8 @@ L'UI lit sa configuration dans `web/public/config.js` en local, et dans `/config
 | `REDIS_URL` | `redis://127.0.0.1:6379` | |
 | `KEYCLOAK_URL` | requis | Keycloak hébergeant le realm `jetable` |
 | `KEYCLOAK_REALM` | `jetable` | |
-| `KEYCLOAK_CLIENT_WEB` | `buvard-web` | Client public de l'UI, vérifié dans `azp` |
-| `KEYCLOAK_CLIENT_API`, `KEYCLOAK_SECRET_API` | `buvard-api`, requis | Compte de service qui vérifie qu'un compte n'est pas désactivé |
+| `KEYCLOAK_CLIENT_WEB` | `oxlab-web` | Client public de l'UI, vérifié dans `azp` |
+| `KEYCLOAK_CLIENT_API`, `KEYCLOAK_SECRET_API` | `oxlab-api`, requis | Compte de service qui vérifie qu'un compte n'est pas désactivé |
 | `ORIGINES_AUTORISEES` | vide | CORS, séparées par des virgules |
 | `LIMITE_PAR_CLE`, `LIMITE_PAR_IP`, `FENETRE_LIMITE_SECONDES` | 120, 300, 60 | Rate limit en fenêtre glissante |
 | `FLUX_MAX_PAR_COMPTE` | 5 | SSE et long-polling simultanés par clé ou session |
@@ -92,7 +92,7 @@ L'UI lit sa configuration dans `web/public/config.js` en local, et dans `/config
    ```bash
    deploy/keycloak/generer-realm.sh in.oxlab.fr mail.oxlab.fr > realm-jetable.json
    ```
-   Renseigner ensuite le SMTP du realm (celui de plbls.fr), régénérer le secret du client `buvard-api`, et copier `deploy/keycloak/themes/buvard` dans les thèmes de Keycloak.
+   Renseigner ensuite le SMTP du realm (celui de plbls.fr), régénérer le secret du client `oxlab-api`, et copier `deploy/keycloak/themes/oxlab` dans les thèmes de Keycloak.
 2. **DNS** : `MX in.oxlab.fr` → `mx.in.oxlab.fr` ; `A mx.in.oxlab.fr` → IP du VPS, **non proxifié** chez Cloudflare ; `mail.oxlab.fr` et `api.mail.oxlab.fr` vers Traefik. PTR de l'IP réglé chez OVH (conseillé).
 3. **Certificat SMTP** : déposer `mx.crt` et `mx.key` dans `CHEMIN_CERTIFICATS` (certbot en DNS-01, ou export depuis Traefik). Le SMTP les recharge sans redémarrer.
 4. **Pare-feu** : ouvrir le port 25 entrant.
@@ -100,22 +100,22 @@ L'UI lit sa configuration dans `web/public/config.js` en local, et dans `/config
 
 ### Images publiées
 
-Le workflow `.github/workflows/images.yml` construit `buvard-smtp`, `buvard-api` et `buvard-web` (linux/amd64) et les pousse sur `ghcr.io/0xdevfr/` :
+Le workflow `.github/workflows/images.yml` construit `oxlab-smtp`, `oxlab-api` et `oxlab-web` (linux/amd64) et les pousse sur `ghcr.io/0xdevfr/` :
 
 | Déclencheur | Étiquettes |
 |---|---|
-| tag `buvard-vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest`, `sha-…` |
+| tag `oxlab-vX.Y.Z` | `X.Y.Z`, `X.Y`, `latest`, `sha-…` |
 | push sur `main` | `main`, `sha-…` |
 | lancement manuel | nom de la branche, `sha-…` |
 | pull request | construit sans pousser |
 
-Les packages héritent de la visibilité du dépôt (public aujourd'hui) ; elle se change dans les réglages de chaque package. Pour déployer sans construire sur le VPS, remplacer dans `deploy/compose.yml` chaque bloc `build:` par `image: ghcr.io/0xdevfr/buvard-<service>:X.Y.Z`.
+Les packages héritent de la visibilité du dépôt (public aujourd'hui) ; elle se change dans les réglages de chaque package. Pour déployer sans construire sur le VPS, remplacer dans `deploy/compose.yml` chaque bloc `build:` par `image: ghcr.io/0xdevfr/oxlab-<service>:X.Y.Z`.
 
 Logs : une ligne JSON par session SMTP (IP, HELO, destinataires, taille, code), jamais le contenu. Postgres entre dans les backups Dokploy ; Redis n'est pas sauvegardé.
 
 ## Choix faits sur les points ouverts
 
-- Connexion de l'UI : PKCE direct sur le client public `buvard-web`, jeton d'accès envoyé en `Bearer` à l'API.
+- Connexion de l'UI : PKCE direct sur le client public `oxlab-web`, jeton d'accès envoyé en `Bearer` à l'API.
 - Redis partagé, plafond suivi par le compteur `bytes:total`.
 - Suppression manuelle d'un mail : ouverte à tout lecteur.
 - Rate limit : 120 requêtes/min par clé ou session, 300/min par IP, réglables.

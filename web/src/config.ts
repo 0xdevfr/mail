@@ -7,13 +7,13 @@ export interface Config {
 
 declare global {
   interface Window {
-    BUVARD?: Config;
+    OXLAB?: Config;
   }
 }
 
-export const config: Config = window.BUVARD ?? {
+export const config: Config = window.OXLAB ?? {
   api: "http://localhost:8080",
   keycloak: "http://localhost:8180/realms/jetable",
-  client: "buvard-web",
+  client: "oxlab-web",
   domaine: "in.localhost",
 };

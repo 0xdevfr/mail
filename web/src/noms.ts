@@ -1,5 +1,5 @@
 const MOTS = [
-  "buvard", "encre", "plume", "gomme", "agrafe", "cahier", "crayon", "marge", "pivoine",
+  "carnet", "encre", "plume", "gomme", "agrafe", "cahier", "crayon", "marge", "pivoine",
   "ardoise", "craie", "tampon", "trombone", "papier", "carnet", "feutre", "encrier", "rature",
 ];
 

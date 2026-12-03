@@ -1,6 +1,6 @@
-window.BUVARD = {
-  api: "${BUVARD_API}",
-  keycloak: "${BUVARD_KEYCLOAK}",
-  client: "${BUVARD_CLIENT}",
-  domaine: "${BUVARD_DOMAINE}"
+window.OXLAB = {
+  api: "${OXLAB_API}",
+  keycloak: "${OXLAB_KEYCLOAK}",
+  client: "${OXLAB_CLIENT}",
+  domaine: "${OXLAB_DOMAINE}"
 };

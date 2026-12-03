@@ -2,10 +2,10 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use anyhow::Context;
-use buvard_api::auth::{ComptesKeycloak, JetonsKeycloak, ReglagesKeycloak};
-use buvard_api::limites::{Limites, ReglagesLimites};
-use buvard_api::{Etat, MIGRATIONS, routeur};
-use buvard_core::stockage::{Reglages, Stockage};
+use oxlab_api::auth::{ComptesKeycloak, JetonsKeycloak, ReglagesKeycloak};
+use oxlab_api::limites::{Limites, ReglagesLimites};
+use oxlab_api::{Etat, MIGRATIONS, routeur};
+use oxlab_core::stockage::{Reglages, Stockage};
 use tokio::net::TcpListener;
 use tower_http::trace::TraceLayer;
 
@@ -42,8 +42,8 @@ async fn main() -> anyhow::Result<()> {
     let keycloak = ReglagesKeycloak {
         url: requise("KEYCLOAK_URL")?,
         realm: variable("KEYCLOAK_REALM").unwrap_or_else(|| "jetable".into()),
-        client_web: variable("KEYCLOAK_CLIENT_WEB").unwrap_or_else(|| "buvard-web".into()),
-        client_api: variable("KEYCLOAK_CLIENT_API").unwrap_or_else(|| "buvard-api".into()),
+        client_web: variable("KEYCLOAK_CLIENT_WEB").unwrap_or_else(|| "oxlab-web".into()),
+        client_api: variable("KEYCLOAK_CLIENT_API").unwrap_or_else(|| "oxlab-api".into()),
         secret_api: requise("KEYCLOAK_SECRET_API")?,
     };
     let origines: Vec<String> = variable("ORIGINES_AUTORISEES")
@@ -77,7 +77,7 @@ async fn main() -> anyhow::Result<()> {
         limites: Arc::new(Limites::nouvelles(stockage.connexion(), reglages_limites)),
         stockage,
         base,
-        arrivees: buvard_core::diffusion::demarrer(redis),
+        arrivees: oxlab_core::diffusion::demarrer(redis),
         jetons: Arc::new(JetonsKeycloak::nouveaux(keycloak.clone(), http.clone())),
         comptes: Arc::new(ComptesKeycloak::nouveaux(keycloak, http)),
         proxy_de_confiance: nombre("PROXY_DE_CONFIANCE", true)?,

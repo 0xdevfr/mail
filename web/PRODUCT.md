@@ -1,4 +1,4 @@
-# Buvard
+# oxlab
 
 Mail jetable en réception seule, outil de la marque oxlab.fr. Toute adresse `@in.oxlab.fr` reçoit sans création préalable ; chaque mail vit 1 h, 20 au plus par boîte. Lecture réservée aux inscrits (realm Keycloak `jetable`), par l'UI ou par API à clé.
 

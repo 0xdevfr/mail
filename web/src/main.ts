@@ -44,12 +44,12 @@ function champAller(nomActuel: string | null): HTMLFormElement {
 
 function dessinerBarre(page: string, nomActuel: string | null): void {
   if (!connecte()) {
-    vider(barre, el("a", { class: "marque", href: "#/" }, icone("boite", 20), "Buvard"));
+    vider(barre, el("a", { class: "marque", href: "#/" }, icone("boite", 20), "oxlab"));
     return;
   }
   vider(
     barre,
-    el("a", { class: "marque", href: "#/" }, icone("boite", 20), "Buvard"),
+    el("a", { class: "marque", href: "#/" }, icone("boite", 20), "oxlab"),
     page === "accueil" ? el("span", { class: "espace" }) : champAller(nomActuel),
     el(
       "nav",

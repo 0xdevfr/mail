@@ -11,6 +11,6 @@ describe("noms de boîte", () => {
 
   it("génère des noms valides", () => {
     for (let i = 0; i < 50; i++) expect(normaliserBoite(nomAleatoire())).not.toBeNull();
-    expect(nomAleatoire(() => 0)).toBe("buvard-1000");
+    expect(nomAleatoire(() => 0)).toBe("carnet-1000");
   });
 });

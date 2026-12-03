@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Buvard",
+    "title": "oxlab",
     "version": "1.0.0",
     "description": "Mail jetable en réception seule. Toute adresse du domaine reçoit, chaque mail vit 1 h, 20 mails au plus par boîte. Les boîtes sont lisibles par tout compte connecté qui connaît leur adresse : rien n'est privé."
   },
@@ -428,7 +428,7 @@
                       "properties": {
                         "secret": {
                           "type": "string",
-                          "example": "bvd_3kTq…"
+                          "example": "oxl_3kTq…"
                         }
                       }
                     }
@@ -499,7 +499,7 @@
       "cle": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Clé API `bvd_…` créée dans l'interface web."
+        "description": "Clé API `oxl_…` créée dans l'interface web."
       },
       "session": {
         "type": "http",

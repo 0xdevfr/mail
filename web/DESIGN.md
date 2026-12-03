@@ -1,4 +1,4 @@
-# Buvard : système visuel
+# oxlab : système visuel
 
 Client mail d'outil de développement, dans la lignée de Mailpit et Mailtrap : liste à gauche, lecture à droite, rien qui ne serve à lire ou à copier un mail. Le monde visuel apporte quatre choses seulement : une typographie système, une palette de neutres froids, une densité de liste serrée et un accent sarcelle unique.
 
@@ -56,4 +56,4 @@ Les paires texte / fond respectent le contraste AA.
 
 ## Thème de connexion
 
-`deploy/keycloak/themes/buvard` reprend les mêmes couleurs (fond `--fond-2`, carte blanche bordée, bouton sarcelle) pour que le passage de l'UI à Keycloak ne change pas d'identité.
+`deploy/keycloak/themes/oxlab` reprend les mêmes couleurs (fond `--fond-2`, carte blanche bordée, bouton sarcelle) pour que le passage de l'UI à Keycloak ne change pas d'identité.

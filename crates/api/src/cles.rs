@@ -9,7 +9,7 @@ use crate::Etat;
 use crate::auth::{Appelant, Origine, hacher};
 use crate::erreur::ErreurApi;
 
-pub const PREFIXE: &str = "bvd_";
+pub const PREFIXE: &str = "oxl_";
 const ALPHABET: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const CLES_MAX_PAR_COMPTE: i64 = 20;
 const LONGUEUR_MAX_NOM: usize = 64;
