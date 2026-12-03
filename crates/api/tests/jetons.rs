@@ -44,6 +44,7 @@ async fn verifie_les_jetons_keycloak() {
     let jetons = JetonsKeycloak::nouveaux(
         ReglagesKeycloak {
             url,
+            url_interne: None,
             realm: "jetable".into(),
             client_web: "oxlab-web".into(),
             client_api: "oxlab-api".into(),
@@ -91,4 +92,36 @@ async fn verifie_les_jetons_keycloak() {
     .unwrap();
     assert_eq!(jetons.verifier(&hmac).await, None);
     assert_eq!(jetons.verifier("pas-un-jeton").await, None);
+}
+
+#[tokio::test]
+async fn lit_les_cles_par_l_adresse_interne() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let interne = serveur_jwks().await;
+    let publique = "https://auth.exemple.invalid".to_string();
+    let emetteur = format!("{publique}/realms/jetable");
+    let jetons = JetonsKeycloak::nouveaux(
+        ReglagesKeycloak {
+            url: publique,
+            url_interne: Some(format!("{interne}/")),
+            realm: "jetable".into(),
+            client_web: "oxlab-web".into(),
+            client_api: "oxlab-api".into(),
+            secret_api: String::new(),
+        },
+        reqwest::Client::new(),
+    );
+    let futur = time::OffsetDateTime::now_utc().unix_timestamp() + 300;
+
+    let valide = signer(
+        "k1",
+        json!({ "sub": "u1", "azp": "oxlab-web", "iss": emetteur, "exp": futur }),
+    );
+    assert_eq!(jetons.verifier(&valide).await.as_deref(), Some("u1"));
+
+    let emetteur_interne = signer(
+        "k1",
+        json!({ "sub": "u1", "azp": "oxlab-web", "iss": format!("{interne}/realms/jetable"), "exp": futur }),
+    );
+    assert_eq!(jetons.verifier(&emetteur_interne).await, None);
 }

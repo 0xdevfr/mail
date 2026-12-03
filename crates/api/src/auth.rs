@@ -153,6 +153,7 @@ async fn authentifier_cle(etat: &Etat, cle: &str) -> Result<Appelant, ErreurApi>
 #[derive(Clone)]
 pub struct ReglagesKeycloak {
     pub url: String,
+    pub url_interne: Option<String>,
     pub realm: String,
     pub client_web: String,
     pub client_api: String,
@@ -162,6 +163,21 @@ pub struct ReglagesKeycloak {
 impl ReglagesKeycloak {
     pub fn emetteur(&self) -> String {
         format!("{}/realms/{}", self.url.trim_end_matches('/'), self.realm)
+    }
+
+    fn base_interne(&self) -> &str {
+        self.url_interne
+            .as_deref()
+            .unwrap_or(&self.url)
+            .trim_end_matches('/')
+    }
+
+    pub fn realm_interne(&self) -> String {
+        format!("{}/realms/{}", self.base_interne(), self.realm)
+    }
+
+    pub fn admin_interne(&self) -> String {
+        format!("{}/admin/realms/{}", self.base_interne(), self.realm)
     }
 }
 
@@ -201,11 +217,26 @@ impl JetonsKeycloak {
         }
         let mut cles = self.cles.write().await;
         cles.0 = Some(Instant::now());
-        let url = format!("{}/protocol/openid-connect/certs", self.reglages.emetteur());
-        let jeu: JwkSet = match self.http.get(&url).send().await {
-            Ok(r) => r.json().await.ok()?,
+        let url = format!(
+            "{}/protocol/openid-connect/certs",
+            self.reglages.realm_interne()
+        );
+        let reponse = match self.http.get(&url).send().await {
+            Ok(r) => r,
             Err(erreur) => {
-                tracing::warn!(%erreur, "lecture des clés JWKS");
+                tracing::warn!(%erreur, %url, "lecture des clés JWKS impossible");
+                return None;
+            }
+        };
+        let statut = reponse.status();
+        if !statut.is_success() {
+            tracing::warn!(statut = statut.as_u16(), %url, "lecture des clés JWKS refusée");
+            return None;
+        }
+        let jeu: JwkSet = match reponse.json().await {
+            Ok(jeu) => jeu,
+            Err(erreur) => {
+                tracing::warn!(%erreur, %url, "réponse JWKS illisible");
                 return None;
             }
         };
@@ -214,7 +245,11 @@ impl JetonsKeycloak {
             .iter()
             .filter_map(|jwk| Some((jwk.common.key_id.clone()?, DecodingKey::from_jwk(jwk).ok()?)))
             .collect();
-        cles.1.get(kid).cloned()
+        let cle = cles.1.get(kid).cloned();
+        if cle.is_none() {
+            tracing::info!(kid, "clé de signature inconnue de Keycloak");
+        }
+        cle
     }
 }
 
@@ -223,14 +258,26 @@ impl Jetons for JetonsKeycloak {
         Box::pin(async move {
             let entete = jsonwebtoken::decode_header(jeton).ok()?;
             if entete.alg != Algorithm::RS256 {
+                tracing::info!(alg = ?entete.alg, "jeton refusé : algorithme");
                 return None;
             }
-            let cle = self.cle(&entete.kid?).await?;
+            let Some(kid) = entete.kid else {
+                tracing::info!("jeton refusé : kid absent");
+                return None;
+            };
+            let cle = self.cle(&kid).await?;
             let mut validation = Validation::new(Algorithm::RS256);
             validation.set_issuer(&[self.reglages.emetteur()]);
             validation.validate_aud = false;
-            let donnees = jsonwebtoken::decode::<Revendications>(jeton, &cle, &validation).ok()?;
+            let donnees = match jsonwebtoken::decode::<Revendications>(jeton, &cle, &validation) {
+                Ok(donnees) => donnees,
+                Err(erreur) => {
+                    tracing::info!(raison = ?erreur.kind(), attendu = %self.reglages.emetteur(), "jeton refusé");
+                    return None;
+                }
+            };
             if donnees.claims.azp.as_deref() != Some(self.reglages.client_web.as_str()) {
+                tracing::info!(azp = ?donnees.claims.azp, "jeton refusé : client");
                 return None;
             }
             Some(donnees.claims.sub)
@@ -279,7 +326,7 @@ impl ComptesKeycloak {
             .http
             .post(format!(
                 "{}/protocol/openid-connect/token",
-                self.reglages.emetteur()
+                self.reglages.realm_interne()
             ))
             .form(&[
                 ("grant_type", "client_credentials"),
@@ -313,11 +360,7 @@ impl Comptes for ComptesKeycloak {
             let jeton = self.jeton_service().await?;
             let reponse = self
                 .http
-                .get(format!(
-                    "{}/admin/realms/{}/users/{sub}",
-                    self.reglages.url.trim_end_matches('/'),
-                    self.reglages.realm
-                ))
+                .get(format!("{}/users/{sub}", self.reglages.admin_interne()))
                 .bearer_auth(jeton)
                 .send()
                 .await?;
