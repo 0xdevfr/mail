@@ -1,8 +1,14 @@
 # Buvard
 
-Mail jetable en réception seule : toute adresse `*@in.<domaine>` reçoit, chaque mail vit 1 h, et un compte Keycloak (realm `jetable`) est nécessaire pour lire, par l'UI web ou par une API à clé.
+Mail jetable en réception seule, outil de la marque oxlab.fr : toute adresse `*@in.oxlab.fr` reçoit, chaque mail vit 1 h, et un compte Keycloak (realm `jetable`) est nécessaire pour lire, par l'UI web ou par une API à clé.
 
-`<domaine>` désigne le domaine à venir, encore à choisir.
+| Rôle | Hôte | Variable du compose |
+| --- | --- | --- |
+| Adresses jetables et MX | `in.oxlab.fr` (MX `mx.in.oxlab.fr`) | `DOMAINE_RECEPTION` |
+| UI web | `mail.oxlab.fr` | `HOTE_WEB` |
+| API | `api.mail.oxlab.fr` | `HOTE_API` |
+
+La racine `oxlab.fr` reste libre pour les autres outils.
 
 ## Architecture
 
@@ -55,11 +61,11 @@ L'UI lit sa configuration dans `web/public/config.js` en local, et dans `/config
 
 | Variable | Défaut | Rôle |
 | --- | --- | --- |
-| `SMTP_DOMAINE` | requis | Domaine de réception, ex. `in.exemple.fr` |
+| `SMTP_DOMAINE` | requis | Domaine de réception : `in.oxlab.fr` |
 | `SMTP_NOM_HOTE` | `mx.<SMTP_DOMAINE>` | Nom annoncé dans la bannière et `Received:` |
 | `SMTP_ECOUTE` | `0.0.0.0:2525` | Adresse d'écoute (le compose publie 25 → 2525) |
 | `REDIS_URL` | `redis://127.0.0.1:6379` | |
-| `TLS_CERTIFICAT`, `TLS_CLE` | absents | PEM du certificat de `mx.in.<domaine>`, relus chaque minute ; sans eux, pas de STARTTLS |
+| `TLS_CERTIFICAT`, `TLS_CLE` | absents | PEM du certificat de `mx.in.oxlab.fr`, relus chaque minute ; sans eux, pas de STARTTLS |
 | `PLAFOND_MEMOIRE_OCTETS` | 536870912 | Au-delà, `452` |
 | `MAX_CONNEXIONS`, `MAX_CONNEXIONS_PAR_IP` | 200, 10 | |
 | `DELAI_COMMANDE_SECONDES`, `DUREE_MAX_SESSION_SECONDES` | 30, 120 | |
@@ -71,7 +77,7 @@ L'UI lit sa configuration dans `web/public/config.js` en local, et dans `/config
 | --- | --- | --- |
 | `DATABASE_URL` | requis | Migrations appliquées au démarrage |
 | `REDIS_URL` | `redis://127.0.0.1:6379` | |
-| `KEYCLOAK_URL` | requis | ex. `https://auth.plbls.fr` |
+| `KEYCLOAK_URL` | requis | Keycloak hébergeant le realm `jetable` |
 | `KEYCLOAK_REALM` | `jetable` | |
 | `KEYCLOAK_CLIENT_WEB` | `buvard-web` | Client public de l'UI, vérifié dans `azp` |
 | `KEYCLOAK_CLIENT_API`, `KEYCLOAK_SECRET_API` | `buvard-api`, requis | Compte de service qui vérifie qu'un compte n'est pas désactivé |
@@ -84,10 +90,10 @@ L'UI lit sa configuration dans `web/public/config.js` en local, et dans `/config
 
 1. **Keycloak** : générer le realm puis l'importer (console d'admin, « Create realm », ou `kc.sh import`).
    ```bash
-   deploy/keycloak/generer-realm.sh exemple.fr > realm-jetable.json
+   deploy/keycloak/generer-realm.sh in.oxlab.fr mail.oxlab.fr > realm-jetable.json
    ```
    Renseigner ensuite le SMTP du realm (celui de plbls.fr), régénérer le secret du client `buvard-api`, et copier `deploy/keycloak/themes/buvard` dans les thèmes de Keycloak.
-2. **DNS** : `MX in.<domaine>` → `mx.in.<domaine>` ; `A mx.in.<domaine>` → IP du VPS, **non proxifié** chez Cloudflare ; `in.<domaine>` et `api.in.<domaine>` vers Traefik. PTR de l'IP réglé chez OVH (conseillé).
+2. **DNS** : `MX in.oxlab.fr` → `mx.in.oxlab.fr` ; `A mx.in.oxlab.fr` → IP du VPS, **non proxifié** chez Cloudflare ; `mail.oxlab.fr` et `api.mail.oxlab.fr` vers Traefik. PTR de l'IP réglé chez OVH (conseillé).
 3. **Certificat SMTP** : déposer `mx.crt` et `mx.key` dans `CHEMIN_CERTIFICATS` (certbot en DNS-01, ou export depuis Traefik). Le SMTP les recharge sans redémarrer.
 4. **Pare-feu** : ouvrir le port 25 entrant.
 5. **Dokploy** : application compose sur `deploy/compose.yml`, variables d'après `deploy/.env.exemple`.

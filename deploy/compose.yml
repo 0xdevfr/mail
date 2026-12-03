@@ -11,8 +11,8 @@ services:
     ports:
       - "25:2525"
     environment:
-      SMTP_DOMAINE: in.${DOMAINE:?DOMAINE manquant}
-      SMTP_NOM_HOTE: mx.in.${DOMAINE}
+      SMTP_DOMAINE: ${DOMAINE_RECEPTION:-in.oxlab.fr}
+      SMTP_NOM_HOTE: mx.${DOMAINE_RECEPTION:-in.oxlab.fr}
       REDIS_URL: redis://redis:6379
       TLS_CERTIFICAT: /certificats/mx.crt
       TLS_CLE: /certificats/mx.key
@@ -39,7 +39,7 @@ services:
       KEYCLOAK_CLIENT_WEB: buvard-web
       KEYCLOAK_CLIENT_API: buvard-api
       KEYCLOAK_SECRET_API: ${KEYCLOAK_SECRET_API:?KEYCLOAK_SECRET_API manquant}
-      ORIGINES_AUTORISEES: https://in.${DOMAINE}
+      ORIGINES_AUTORISEES: https://${HOTE_WEB:-mail.oxlab.fr}
       LIMITE_PAR_CLE: ${LIMITE_PAR_CLE:-120}
       LIMITE_PAR_IP: ${LIMITE_PAR_IP:-300}
       PROXY_DE_CONFIANCE: "true"
@@ -53,7 +53,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=dokploy-network
-      - traefik.http.routers.buvard-api.rule=Host(`api.in.${DOMAINE}`)
+      - traefik.http.routers.buvard-api.rule=Host(`${HOTE_API:-api.mail.oxlab.fr}`)
       - traefik.http.routers.buvard-api.entrypoints=websecure
       - traefik.http.routers.buvard-api.tls.certresolver=letsencrypt
       - traefik.http.services.buvard-api.loadbalancer.server.port=8080
@@ -64,17 +64,17 @@ services:
       dockerfile: deploy/Dockerfile.web
     restart: unless-stopped
     environment:
-      BUVARD_API: https://api.in.${DOMAINE}
+      BUVARD_API: https://${HOTE_API:-api.mail.oxlab.fr}
       BUVARD_KEYCLOAK: ${KEYCLOAK_URL}/realms/jetable
       BUVARD_KEYCLOAK_ORIGINE: ${KEYCLOAK_URL}
       BUVARD_CLIENT: buvard-web
-      BUVARD_DOMAINE: in.${DOMAINE}
+      BUVARD_DOMAINE: ${DOMAINE_RECEPTION:-in.oxlab.fr}
     networks:
       - dokploy-network
     labels:
       - traefik.enable=true
       - traefik.docker.network=dokploy-network
-      - traefik.http.routers.buvard-web.rule=Host(`in.${DOMAINE}`)
+      - traefik.http.routers.buvard-web.rule=Host(`${HOTE_WEB:-mail.oxlab.fr}`)
       - traefik.http.routers.buvard-web.entrypoints=websecure
       - traefik.http.routers.buvard-web.tls.certresolver=letsencrypt
       - traefik.http.services.buvard-web.loadbalancer.server.port=8080
