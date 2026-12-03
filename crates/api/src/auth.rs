@@ -1,0 +1,342 @@
+use std::collections::HashMap;
+use std::future::Future;
+use std::net::SocketAddr;
+use std::pin::Pin;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use axum::extract::{ConnectInfo, FromRequestParts};
+use axum::http::header;
+use axum::http::request::Parts;
+use jsonwebtoken::jwk::JwkSet;
+use jsonwebtoken::{Algorithm, DecodingKey, Validation};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use tokio::sync::RwLock;
+use uuid::Uuid;
+
+use crate::Etat;
+use crate::erreur::ErreurApi;
+
+pub type Avenir<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+pub trait Jetons: Send + Sync {
+    fn verifier<'a>(&'a self, jeton: &'a str) -> Avenir<'a, Option<String>>;
+}
+
+pub trait Comptes: Send + Sync {
+    fn actif<'a>(&'a self, sub: &'a str) -> Avenir<'a, anyhow::Result<bool>>;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Origine {
+    Session,
+    Cle(Uuid),
+}
+
+#[derive(Debug, Clone)]
+pub struct Appelant {
+    pub sub: String,
+    pub origine: Origine,
+}
+
+impl Appelant {
+    pub fn cle_limite(&self) -> String {
+        match &self.origine {
+            Origine::Session => format!("sub:{}", self.sub),
+            Origine::Cle(id) => format!("cle:{id}"),
+        }
+    }
+}
+
+pub fn hacher(cle: &str) -> Vec<u8> {
+    Sha256::digest(cle.as_bytes()).to_vec()
+}
+
+pub fn ip_client(parts: &Parts, proxy_de_confiance: bool) -> String {
+    if proxy_de_confiance
+        && let Some(ip) = parts
+            .headers
+            .get("x-real-ip")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+    {
+        return ip.to_string();
+    }
+    parts
+        .extensions
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0.ip().to_string())
+        .unwrap_or_else(|| "inconnue".into())
+}
+
+impl FromRequestParts<Etat> for Appelant {
+    type Rejection = ErreurApi;
+
+    async fn from_request_parts(parts: &mut Parts, etat: &Etat) -> Result<Self, Self::Rejection> {
+        etat.limites
+            .par_ip(&ip_client(parts, etat.proxy_de_confiance))
+            .await?;
+        let jeton = parts
+            .headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .map(str::trim)
+            .ok_or_else(|| {
+                ErreurApi::non_authentifie(
+                    "non_authentifie",
+                    "En-tête « Authorization: Bearer » manquant.",
+                )
+            })?;
+        let appelant = if jeton.starts_with(crate::cles::PREFIXE) {
+            authentifier_cle(etat, jeton).await?
+        } else {
+            let sub = etat.jetons.verifier(jeton).await.ok_or_else(|| {
+                ErreurApi::non_authentifie("jeton_invalide", "Jeton de session invalide ou expiré.")
+            })?;
+            Appelant {
+                sub,
+                origine: Origine::Session,
+            }
+        };
+        etat.limites.par_appelant(&appelant.cle_limite()).await?;
+        Ok(appelant)
+    }
+}
+
+async fn authentifier_cle(etat: &Etat, cle: &str) -> Result<Appelant, ErreurApi> {
+    let ligne: Option<(Uuid, String)> =
+        sqlx::query_as("SELECT id, sub FROM api_keys WHERE hash = $1 AND revoked_at IS NULL")
+            .bind(hacher(cle))
+            .fetch_optional(&etat.base)
+            .await?;
+    let Some((id, sub)) = ligne else {
+        return Err(ErreurApi::non_authentifie(
+            "cle_invalide",
+            "Clé API invalide ou révoquée.",
+        ));
+    };
+    match etat.comptes.actif(&sub).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return Err(ErreurApi::non_authentifie(
+                "compte_desactive",
+                "Le compte propriétaire de cette clé est désactivé.",
+            ));
+        }
+        Err(erreur) => {
+            tracing::error!(%erreur, "vérification du compte dans Keycloak");
+            return Err(ErreurApi::nouvelle(
+                axum::http::StatusCode::SERVICE_UNAVAILABLE,
+                "service_indisponible",
+                "Vérification du compte impossible, réessayez plus tard.",
+            ));
+        }
+    }
+    let base = etat.base.clone();
+    tokio::spawn(async move {
+        let _ = sqlx::query(
+            "UPDATE api_keys SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')",
+        )
+        .bind(id)
+        .execute(&base)
+        .await;
+    });
+    Ok(Appelant {
+        sub,
+        origine: Origine::Cle(id),
+    })
+}
+
+#[derive(Clone)]
+pub struct ReglagesKeycloak {
+    pub url: String,
+    pub realm: String,
+    pub client_web: String,
+    pub client_api: String,
+    pub secret_api: String,
+}
+
+impl ReglagesKeycloak {
+    pub fn emetteur(&self) -> String {
+        format!("{}/realms/{}", self.url.trim_end_matches('/'), self.realm)
+    }
+}
+
+pub struct JetonsKeycloak {
+    reglages: ReglagesKeycloak,
+    http: reqwest::Client,
+    cles: RwLock<(Option<Instant>, HashMap<String, DecodingKey>)>,
+}
+
+#[derive(Deserialize)]
+struct Revendications {
+    sub: String,
+    azp: Option<String>,
+}
+
+impl JetonsKeycloak {
+    pub fn nouveaux(reglages: ReglagesKeycloak, http: reqwest::Client) -> Self {
+        Self {
+            reglages,
+            http,
+            cles: RwLock::new((None, HashMap::new())),
+        }
+    }
+
+    async fn cle(&self, kid: &str) -> Option<DecodingKey> {
+        {
+            let cles = self.cles.read().await;
+            if let Some(cle) = cles.1.get(kid) {
+                return Some(cle.clone());
+            }
+            if cles
+                .0
+                .is_some_and(|d| d.elapsed() < Duration::from_secs(30))
+            {
+                return None;
+            }
+        }
+        let mut cles = self.cles.write().await;
+        cles.0 = Some(Instant::now());
+        let url = format!("{}/protocol/openid-connect/certs", self.reglages.emetteur());
+        let jeu: JwkSet = match self.http.get(&url).send().await {
+            Ok(r) => r.json().await.ok()?,
+            Err(erreur) => {
+                tracing::warn!(%erreur, "lecture des clés JWKS");
+                return None;
+            }
+        };
+        cles.1 = jeu
+            .keys
+            .iter()
+            .filter_map(|jwk| Some((jwk.common.key_id.clone()?, DecodingKey::from_jwk(jwk).ok()?)))
+            .collect();
+        cles.1.get(kid).cloned()
+    }
+}
+
+impl Jetons for JetonsKeycloak {
+    fn verifier<'a>(&'a self, jeton: &'a str) -> Avenir<'a, Option<String>> {
+        Box::pin(async move {
+            let entete = jsonwebtoken::decode_header(jeton).ok()?;
+            if entete.alg != Algorithm::RS256 {
+                return None;
+            }
+            let cle = self.cle(&entete.kid?).await?;
+            let mut validation = Validation::new(Algorithm::RS256);
+            validation.set_issuer(&[self.reglages.emetteur()]);
+            validation.validate_aud = false;
+            let donnees = jsonwebtoken::decode::<Revendications>(jeton, &cle, &validation).ok()?;
+            if donnees.claims.azp.as_deref() != Some(self.reglages.client_web.as_str()) {
+                return None;
+            }
+            Some(donnees.claims.sub)
+        })
+    }
+}
+
+pub struct ComptesKeycloak {
+    reglages: ReglagesKeycloak,
+    http: reqwest::Client,
+    jeton: tokio::sync::Mutex<Option<(String, Instant)>>,
+    cache: Mutex<HashMap<String, (bool, Instant)>>,
+}
+
+#[derive(Deserialize)]
+struct ReponseJeton {
+    access_token: String,
+    expires_in: u64,
+}
+
+#[derive(Deserialize)]
+struct Utilisateur {
+    enabled: bool,
+}
+
+const DUREE_CACHE_COMPTE: Duration = Duration::from_secs(60);
+
+impl ComptesKeycloak {
+    pub fn nouveaux(reglages: ReglagesKeycloak, http: reqwest::Client) -> Self {
+        Self {
+            reglages,
+            http,
+            jeton: tokio::sync::Mutex::new(None),
+            cache: Mutex::new(HashMap::new()),
+        }
+    }
+
+    async fn jeton_service(&self) -> anyhow::Result<String> {
+        let mut jeton = self.jeton.lock().await;
+        if let Some((valeur, expiration)) = jeton.as_ref()
+            && Instant::now() < *expiration
+        {
+            return Ok(valeur.clone());
+        }
+        let reponse: ReponseJeton = self
+            .http
+            .post(format!(
+                "{}/protocol/openid-connect/token",
+                self.reglages.emetteur()
+            ))
+            .form(&[
+                ("grant_type", "client_credentials"),
+                ("client_id", self.reglages.client_api.as_str()),
+                ("client_secret", self.reglages.secret_api.as_str()),
+            ])
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        let expiration =
+            Instant::now() + Duration::from_secs(reponse.expires_in.saturating_sub(30).max(5));
+        *jeton = Some((reponse.access_token.clone(), expiration));
+        Ok(reponse.access_token)
+    }
+}
+
+impl Comptes for ComptesKeycloak {
+    fn actif<'a>(&'a self, sub: &'a str) -> Avenir<'a, anyhow::Result<bool>> {
+        Box::pin(async move {
+            if let Ok(cache) = self.cache.lock()
+                && let Some((actif, date)) = cache.get(sub)
+                && date.elapsed() < DUREE_CACHE_COMPTE
+            {
+                return Ok(*actif);
+            }
+            if Uuid::parse_str(sub).is_err() {
+                return Ok(false);
+            }
+            let jeton = self.jeton_service().await?;
+            let reponse = self
+                .http
+                .get(format!(
+                    "{}/admin/realms/{}/users/{sub}",
+                    self.reglages.url.trim_end_matches('/'),
+                    self.reglages.realm
+                ))
+                .bearer_auth(jeton)
+                .send()
+                .await?;
+            let actif = if reponse.status() == reqwest::StatusCode::NOT_FOUND {
+                false
+            } else {
+                reponse
+                    .error_for_status()?
+                    .json::<Utilisateur>()
+                    .await?
+                    .enabled
+            };
+            if let Ok(mut cache) = self.cache.lock() {
+                if cache.len() > 10_000 {
+                    cache.clear();
+                }
+                cache.insert(sub.to_string(), (actif, Instant::now()));
+            }
+            Ok(actif)
+        })
+    }
+}

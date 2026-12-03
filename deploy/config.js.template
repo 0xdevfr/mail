@@ -1,0 +1,6 @@
+window.BUVARD = {
+  api: "${BUVARD_API}",
+  keycloak: "${BUVARD_KEYCLOAK}",
+  client: "${BUVARD_CLIENT}",
+  domaine: "${BUVARD_DOMAINE}"
+};

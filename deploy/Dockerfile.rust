@@ -1,0 +1,13 @@
+FROM rust:1-bookworm AS construction
+WORKDIR /src
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY crates ./crates
+ARG BINAIRE
+RUN cargo build --release --locked -p ${BINAIRE} && cp target/release/${BINAIRE} /binaire
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 buvard
+COPY --from=construction /binaire /usr/local/bin/buvard
+USER buvard
+ENTRYPOINT ["/usr/local/bin/buvard"]

@@ -1,0 +1,103 @@
+# Buvard
+
+Mail jetable en réception seule : toute adresse `*@in.<domaine>` reçoit, chaque mail vit 1 h, et un compte Keycloak (realm `jetable`) est nécessaire pour lire, par l'UI web ou par une API à clé.
+
+`<domaine>` désigne le domaine à venir, encore à choisir.
+
+## Architecture
+
+| Composant | Dossier | Rôle |
+| --- | --- | --- |
+| `buvard-core` | `crates/core` | Noms de boîte, limites, stockage Redis (scripts Lua), analyse des mails, diffusion pub/sub |
+| `buvard-smtp` | `crates/smtp` | Serveur SMTP en réception seule (port 25), purge chaque minute, métriques Prometheus |
+| `buvard-api` | `crates/api` | API REST Axum : boîtes, long-polling, SSE, clés API, OpenAPI |
+| UI web | `web` | Vite + TypeScript, servie par nginx |
+| Déploiement | `deploy` | Dockerfiles, `compose.yml` pour Dokploy, realm et thème Keycloak |
+
+Le SMTP écrit dans Redis, l'API y lit et s'abonne aux arrivées. Postgres ne garde que les clés API, Keycloak que les comptes. Aucun mail n'est écrit sur disque : Redis tourne sans RDB ni AOF.
+
+### Clés Redis
+
+| Clé | Type | Contenu | Durée |
+| --- | --- | --- | --- |
+| `msg:<id>` | hash | `.eml` brut, expéditeur, sujet, date, taille, boîte | TTL 1 h |
+| `box:<nom>` | sorted set | ids par date, tronqué à 20 | TTL 1 h, renouvelé à chaque mail |
+| `bytes:total` | compteur | octets de mails en mémoire | permanent |
+| `expiry` | sorted set | `id\|taille\|boîte` par date d'expiration | permanent |
+| canal `box:<nom>` | pub/sub | id du mail arrivé | aucune |
+| `rl:*` | sorted set | fenêtres glissantes du rate limit | 1 fenêtre |
+
+## Développement
+
+Prérequis : Rust stable, Node 22, Redis et Postgres locaux.
+
+```bash
+export TEST_REDIS_URL=redis://127.0.0.1:6379/15
+export TEST_DATABASE_URL=postgres://buvard:buvard@127.0.0.1/buvard_test
+scripts/check.sh
+```
+
+Sans `TEST_REDIS_URL` et `TEST_DATABASE_URL`, les tests d'intégration sont ignorés. Ils vident la base Redis indiquée : utilisez un numéro de base dédié.
+
+Lancer en local :
+
+```bash
+SMTP_DOMAINE=in.localhost cargo run -p buvard-smtp
+DATABASE_URL=postgres://… KEYCLOAK_URL=http://localhost:8180 KEYCLOAK_SECRET_API=… ORIGINES_AUTORISEES=http://localhost:5173 cargo run -p buvard-api
+cd web && npm run dev
+```
+
+L'UI lit sa configuration dans `web/public/config.js` en local, et dans `/config.js` généré au démarrage du conteneur en production.
+
+## Configuration
+
+### SMTP
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `SMTP_DOMAINE` | requis | Domaine de réception, ex. `in.exemple.fr` |
+| `SMTP_NOM_HOTE` | `mx.<SMTP_DOMAINE>` | Nom annoncé dans la bannière et `Received:` |
+| `SMTP_ECOUTE` | `0.0.0.0:2525` | Adresse d'écoute (le compose publie 25 → 2525) |
+| `REDIS_URL` | `redis://127.0.0.1:6379` | |
+| `TLS_CERTIFICAT`, `TLS_CLE` | absents | PEM du certificat de `mx.in.<domaine>`, relus chaque minute ; sans eux, pas de STARTTLS |
+| `PLAFOND_MEMOIRE_OCTETS` | 536870912 | Au-delà, `452` |
+| `MAX_CONNEXIONS`, `MAX_CONNEXIONS_PAR_IP` | 200, 10 | |
+| `DELAI_COMMANDE_SECONDES`, `DUREE_MAX_SESSION_SECONDES` | 30, 120 | |
+| `METRIQUES_ECOUTE` | `0.0.0.0:9025` | `/metrics` et `/sante`, réseau interne seulement |
+
+### API
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `DATABASE_URL` | requis | Migrations appliquées au démarrage |
+| `REDIS_URL` | `redis://127.0.0.1:6379` | |
+| `KEYCLOAK_URL` | requis | ex. `https://auth.plbls.fr` |
+| `KEYCLOAK_REALM` | `jetable` | |
+| `KEYCLOAK_CLIENT_WEB` | `buvard-web` | Client public de l'UI, vérifié dans `azp` |
+| `KEYCLOAK_CLIENT_API`, `KEYCLOAK_SECRET_API` | `buvard-api`, requis | Compte de service qui vérifie qu'un compte n'est pas désactivé |
+| `ORIGINES_AUTORISEES` | vide | CORS, séparées par des virgules |
+| `LIMITE_PAR_CLE`, `LIMITE_PAR_IP`, `FENETRE_LIMITE_SECONDES` | 120, 300, 60 | Rate limit en fenêtre glissante |
+| `FLUX_MAX_PAR_COMPTE` | 5 | SSE et long-polling simultanés par clé ou session |
+| `PROXY_DE_CONFIANCE` | `true` | IP client lue dans `X-Real-Ip` posé par Traefik |
+
+## Déploiement
+
+1. **Keycloak** : générer le realm puis l'importer (console d'admin, « Create realm », ou `kc.sh import`).
+   ```bash
+   deploy/keycloak/generer-realm.sh exemple.fr > realm-jetable.json
+   ```
+   Renseigner ensuite le SMTP du realm (celui de plbls.fr), régénérer le secret du client `buvard-api`, et copier `deploy/keycloak/themes/buvard` dans les thèmes de Keycloak.
+2. **DNS** : `MX in.<domaine>` → `mx.in.<domaine>` ; `A mx.in.<domaine>` → IP du VPS, **non proxifié** chez Cloudflare ; `in.<domaine>` et `api.in.<domaine>` vers Traefik. PTR de l'IP réglé chez OVH (conseillé).
+3. **Certificat SMTP** : déposer `mx.crt` et `mx.key` dans `CHEMIN_CERTIFICATS` (certbot en DNS-01, ou export depuis Traefik). Le SMTP les recharge sans redémarrer.
+4. **Pare-feu** : ouvrir le port 25 entrant.
+5. **Dokploy** : application compose sur `deploy/compose.yml`, variables d'après `deploy/.env.exemple`.
+
+Logs : une ligne JSON par session SMTP (IP, HELO, destinataires, taille, code), jamais le contenu. Postgres entre dans les backups Dokploy ; Redis n'est pas sauvegardé.
+
+## Choix faits sur les points ouverts
+
+- Connexion de l'UI : PKCE direct sur le client public `buvard-web`, jeton d'accès envoyé en `Bearer` à l'API.
+- Redis partagé, plafond suivi par le compteur `bytes:total`.
+- Suppression manuelle d'un mail : ouverte à tout lecteur.
+- Rate limit : 120 requêtes/min par clé ou session, 300/min par IP, réglables.
+- SPF/DKIM : pas d'affichage pour l'instant.
