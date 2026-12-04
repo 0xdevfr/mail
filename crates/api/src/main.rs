@@ -41,6 +41,7 @@ async fn main() -> anyhow::Result<()> {
     let redis = variable("REDIS_URL").unwrap_or_else(|| "redis://127.0.0.1:6379".into());
     let keycloak = ReglagesKeycloak {
         url: requise("KEYCLOAK_URL")?,
+        url_interne: variable("KEYCLOAK_URL_INTERNE"),
         realm: variable("KEYCLOAK_REALM").unwrap_or_else(|| "jetable".into()),
         client_web: variable("KEYCLOAK_CLIENT_WEB").unwrap_or_else(|| "oxlab-web".into()),
         client_api: variable("KEYCLOAK_CLIENT_API").unwrap_or_else(|| "oxlab-api".into()),

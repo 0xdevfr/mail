@@ -77,7 +77,8 @@ L'UI lit sa configuration dans `web/public/config.js` en local, et dans `/config
 | --- | --- | --- |
 | `DATABASE_URL` | requis | Migrations appliquées au démarrage |
 | `REDIS_URL` | `redis://127.0.0.1:6379` | |
-| `KEYCLOAK_URL` | requis | Keycloak hébergeant le realm `jetable` |
+| `KEYCLOAK_URL` | requis | URL publique de Keycloak (celle de `KC_HOSTNAME`), qui fait l'émetteur `iss` des jetons |
+| `KEYCLOAK_URL_INTERNE` | `KEYCLOAK_URL` | URL d'appel serveur à serveur (JWKS, jeton de service, API d'admin), par exemple `http://keycloak:8080` sur le réseau Docker |
 | `KEYCLOAK_REALM` | `jetable` | |
 | `KEYCLOAK_CLIENT_WEB` | `oxlab-web` | Client public de l'UI, vérifié dans `azp` |
 | `KEYCLOAK_CLIENT_API`, `KEYCLOAK_SECRET_API` | `oxlab-api`, requis | Compte de service qui vérifie qu'un compte n'est pas désactivé |

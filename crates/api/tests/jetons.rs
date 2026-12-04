@@ -44,6 +44,7 @@ async fn verifie_les_jetons_keycloak() {
     let jetons = JetonsKeycloak::nouveaux(
         ReglagesKeycloak {
             url,
+            url_interne: None,
             realm: "jetable".into(),
             client_web: "oxlab-web".into(),
             client_api: "oxlab-api".into(),

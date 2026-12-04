@@ -153,6 +153,7 @@ async fn authentifier_cle(etat: &Etat, cle: &str) -> Result<Appelant, ErreurApi>
 #[derive(Clone)]
 pub struct ReglagesKeycloak {
     pub url: String,
+    pub url_interne: Option<String>,
     pub realm: String,
     pub client_web: String,
     pub client_api: String,
@@ -162,6 +163,17 @@ pub struct ReglagesKeycloak {
 impl ReglagesKeycloak {
     pub fn emetteur(&self) -> String {
         format!("{}/realms/{}", self.url.trim_end_matches('/'), self.realm)
+    }
+
+    pub fn base_interne(&self) -> &str {
+        self.url_interne
+            .as_deref()
+            .unwrap_or(&self.url)
+            .trim_end_matches('/')
+    }
+
+    pub fn realm_interne(&self) -> String {
+        format!("{}/realms/{}", self.base_interne(), self.realm)
     }
 }
 
@@ -201,7 +213,10 @@ impl JetonsKeycloak {
         }
         let mut cles = self.cles.write().await;
         cles.0 = Some(Instant::now());
-        let url = format!("{}/protocol/openid-connect/certs", self.reglages.emetteur());
+        let url = format!(
+            "{}/protocol/openid-connect/certs",
+            self.reglages.realm_interne()
+        );
         let jeu: JwkSet = match self.http.get(&url).send().await {
             Ok(r) => r.json().await.ok()?,
             Err(erreur) => {
@@ -279,7 +294,7 @@ impl ComptesKeycloak {
             .http
             .post(format!(
                 "{}/protocol/openid-connect/token",
-                self.reglages.emetteur()
+                self.reglages.realm_interne()
             ))
             .form(&[
                 ("grant_type", "client_credentials"),
@@ -296,6 +311,23 @@ impl ComptesKeycloak {
         *jeton = Some((reponse.access_token.clone(), expiration));
         Ok(reponse.access_token)
     }
+
+    async fn oublier_jeton(&self, refuse: &str) {
+        let mut jeton = self.jeton.lock().await;
+        if jeton.as_ref().is_some_and(|(valeur, _)| valeur == refuse) {
+            *jeton = None;
+        }
+    }
+}
+
+fn emetteur_du_jeton(jeton: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Emetteur {
+        iss: String,
+    }
+    jsonwebtoken::dangerous::insecure_decode_claims::<Emetteur>(jeton)
+        .ok()
+        .map(|e| e.iss)
 }
 
 impl Comptes for ComptesKeycloak {
@@ -310,25 +342,35 @@ impl Comptes for ComptesKeycloak {
             if Uuid::parse_str(sub).is_err() {
                 return Ok(false);
             }
-            let jeton = self.jeton_service().await?;
-            let reponse = self
-                .http
-                .get(format!(
-                    "{}/admin/realms/{}/users/{sub}",
-                    self.reglages.url.trim_end_matches('/'),
-                    self.reglages.realm
-                ))
-                .bearer_auth(jeton)
-                .send()
-                .await?;
-            let actif = if reponse.status() == reqwest::StatusCode::NOT_FOUND {
-                false
-            } else {
-                reponse
-                    .error_for_status()?
-                    .json::<Utilisateur>()
-                    .await?
-                    .enabled
+            let url = format!(
+                "{}/admin/realms/{}/users/{sub}",
+                self.reglages.base_interne(),
+                self.reglages.realm
+            );
+            let mut jeton = self.jeton_service().await?;
+            let mut reponse = self.http.get(&url).bearer_auth(&jeton).send().await?;
+            if reponse.status() == reqwest::StatusCode::UNAUTHORIZED {
+                self.oublier_jeton(&jeton).await;
+                jeton = self.jeton_service().await?;
+                reponse = self.http.get(&url).bearer_auth(&jeton).send().await?;
+            }
+            let actif = match reponse.status() {
+                reqwest::StatusCode::NOT_FOUND => false,
+                reqwest::StatusCode::UNAUTHORIZED => {
+                    self.oublier_jeton(&jeton).await;
+                    anyhow::bail!(
+                        "Keycloak refuse le jeton du compte de service ({url} : 401, émetteur du jeton {}, émetteur attendu par l'API {}). Vérifier que KEYCLOAK_URL est l'URL publique de Keycloak (KC_HOSTNAME) et que l'appel interne passe par KEYCLOAK_URL_INTERNE.",
+                        emetteur_du_jeton(&jeton).unwrap_or_else(|| "illisible".into()),
+                        self.reglages.emetteur()
+                    );
+                }
+                _ => {
+                    reponse
+                        .error_for_status()?
+                        .json::<Utilisateur>()
+                        .await?
+                        .enabled
+                }
             };
             if let Ok(mut cache) = self.cache.lock() {
                 if cache.len() > 10_000 {
