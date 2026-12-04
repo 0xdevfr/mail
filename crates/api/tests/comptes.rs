@@ -1,18 +1,30 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 use axum::Json;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::{get, post};
-use oxlab_api::auth::{Comptes, ComptesKeycloak, ReglagesKeycloak};
+use oxlab_api::auth::{Comptes, ComptesKeycloak, DureesComptes, ReglagesKeycloak};
 use serde_json::json;
 
 const SUB: &str = "754dae56-24e8-423e-83aa-584c31209797";
 
-async fn serveur(jetons_refuses: usize) -> (String, Arc<AtomicUsize>) {
+struct Faux {
+    url: String,
+    emis: Arc<AtomicUsize>,
+    lectures: Arc<AtomicUsize>,
+    en_panne: Arc<AtomicBool>,
+}
+
+async fn serveur(jetons_refuses: usize) -> Faux {
     let emis = Arc::new(AtomicUsize::new(0));
+    let lectures = Arc::new(AtomicUsize::new(0));
+    let en_panne = Arc::new(AtomicBool::new(false));
     let compteur = emis.clone();
+    let lus = lectures.clone();
+    let panne = en_panne.clone();
     let app = axum::Router::new()
         .route(
             "/realms/jetable/protocol/openid-connect/token",
@@ -24,6 +36,10 @@ async fn serveur(jetons_refuses: usize) -> (String, Arc<AtomicUsize>) {
         .route(
             "/admin/realms/jetable/users/{sub}",
             get(move |entetes: HeaderMap| async move {
+                lus.fetch_add(1, Ordering::SeqCst);
+                if panne.load(Ordering::SeqCst) {
+                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                }
                 let jeton = entetes
                     .get("authorization")
                     .and_then(|v| v.to_str().ok())
@@ -40,10 +56,15 @@ async fn serveur(jetons_refuses: usize) -> (String, Arc<AtomicUsize>) {
     let ecouteur = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let adresse = ecouteur.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(ecouteur, app).await.unwrap() });
-    (format!("http://{adresse}"), emis)
+    Faux {
+        url: format!("http://{adresse}"),
+        emis,
+        lectures,
+        en_panne,
+    }
 }
 
-fn comptes(url_interne: String) -> ComptesKeycloak {
+fn comptes(url_interne: String, fraicheur: Duration) -> ComptesKeycloak {
     let _ = rustls::crypto::ring::default_provider().install_default();
     ComptesKeycloak::nouveaux(
         ReglagesKeycloak {
@@ -56,27 +77,48 @@ fn comptes(url_interne: String) -> ComptesKeycloak {
         },
         reqwest::Client::new(),
     )
+    .avec_durees(DureesComptes {
+        fraicheur,
+        secours: Duration::from_secs(3600),
+        pause_apres_echec: Duration::from_secs(30),
+    })
 }
 
 #[tokio::test]
 async fn redemande_un_jeton_apres_un_401() {
-    let (url, emis) = serveur(1).await;
-    let comptes = comptes(url);
+    let faux = serveur(1).await;
+    let comptes = comptes(faux.url, Duration::from_secs(300));
     assert!(comptes.actif(SUB).await.unwrap());
-    assert_eq!(emis.load(Ordering::SeqCst), 2);
+    assert_eq!(faux.emis.load(Ordering::SeqCst), 2);
+    assert!(comptes.actif(SUB).await.unwrap());
+    assert_eq!(faux.lectures.load(Ordering::SeqCst), 2);
 }
 
 #[tokio::test]
-async fn signale_un_401_persistant_avec_l_emetteur() {
-    let (url, emis) = serveur(usize::MAX).await;
-    let comptes = comptes(url);
+async fn suspend_les_appels_apres_un_401_persistant() {
+    let faux = serveur(usize::MAX).await;
+    let comptes = comptes(faux.url, Duration::from_secs(300));
     let erreur = comptes.actif(SUB).await.unwrap_err().to_string();
     assert!(erreur.contains("401"), "{erreur}");
     assert!(
         erreur.contains("https://auth.exemple/realms/jetable"),
         "{erreur}"
     );
-    assert_eq!(emis.load(Ordering::SeqCst), 2);
-    let _ = comptes.actif(SUB).await;
-    assert_eq!(emis.load(Ordering::SeqCst), 4);
+    assert_eq!(faux.lectures.load(Ordering::SeqCst), 2);
+    for _ in 0..5 {
+        assert!(comptes.actif(SUB).await.is_err());
+    }
+    assert_eq!(faux.lectures.load(Ordering::SeqCst), 2);
+    assert_eq!(faux.emis.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn garde_le_dernier_etat_connu_si_keycloak_tombe() {
+    let faux = serveur(0).await;
+    let comptes = comptes(faux.url, Duration::ZERO);
+    assert!(comptes.actif(SUB).await.unwrap());
+    faux.en_panne.store(true, Ordering::SeqCst);
+    assert!(comptes.actif(SUB).await.unwrap());
+    assert!(comptes.actif(SUB).await.unwrap());
+    assert_eq!(faux.lectures.load(Ordering::SeqCst), 2);
 }
