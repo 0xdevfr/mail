@@ -290,6 +290,25 @@ pub struct ComptesKeycloak {
     http: reqwest::Client,
     jeton: tokio::sync::Mutex<Option<(String, Instant)>>,
     cache: Mutex<HashMap<String, (bool, Instant)>>,
+    panne: Mutex<Option<Instant>>,
+    durees: DureesComptes,
+}
+
+#[derive(Clone, Copy)]
+pub struct DureesComptes {
+    pub fraicheur: Duration,
+    pub secours: Duration,
+    pub pause_apres_echec: Duration,
+}
+
+impl Default for DureesComptes {
+    fn default() -> Self {
+        Self {
+            fraicheur: Duration::from_secs(300),
+            secours: Duration::from_secs(3600),
+            pause_apres_echec: Duration::from_secs(30),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -303,8 +322,6 @@ struct Utilisateur {
     enabled: bool,
 }
 
-const DUREE_CACHE_COMPTE: Duration = Duration::from_secs(60);
-
 impl ComptesKeycloak {
     pub fn nouveaux(reglages: ReglagesKeycloak, http: reqwest::Client) -> Self {
         Self {
@@ -312,7 +329,20 @@ impl ComptesKeycloak {
             http,
             jeton: tokio::sync::Mutex::new(None),
             cache: Mutex::new(HashMap::new()),
+            panne: Mutex::new(None),
+            durees: DureesComptes::default(),
         }
+    }
+
+    pub fn avec_durees(mut self, durees: DureesComptes) -> Self {
+        self.durees = durees;
+        self
+    }
+
+    fn en_cache(&self, sub: &str, age_max: Duration) -> Option<bool> {
+        let cache = self.cache.lock().ok()?;
+        let (actif, date) = cache.get(sub)?;
+        (date.elapsed() < age_max).then_some(*actif)
     }
 
     async fn jeton_service(&self) -> anyhow::Result<String> {
@@ -343,43 +373,105 @@ impl ComptesKeycloak {
         *jeton = Some((reponse.access_token.clone(), expiration));
         Ok(reponse.access_token)
     }
+
+    async fn oublier_jeton(&self, refuse: &str) {
+        let mut jeton = self.jeton.lock().await;
+        if jeton.as_ref().is_some_and(|(valeur, _)| valeur == refuse) {
+            *jeton = None;
+        }
+    }
+}
+
+fn emetteur_du_jeton(jeton: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Emetteur {
+        iss: String,
+    }
+    jsonwebtoken::dangerous::insecure_decode_claims::<Emetteur>(jeton)
+        .ok()
+        .map(|e| e.iss)
+}
+
+impl ComptesKeycloak {
+    async fn interroger(&self, sub: &str) -> anyhow::Result<bool> {
+        let url = format!("{}/users/{sub}", self.reglages.admin_interne());
+        let mut jeton = self.jeton_service().await?;
+        let mut reponse = self.http.get(&url).bearer_auth(&jeton).send().await?;
+        if reponse.status() == reqwest::StatusCode::UNAUTHORIZED {
+            self.oublier_jeton(&jeton).await;
+            jeton = self.jeton_service().await?;
+            reponse = self.http.get(&url).bearer_auth(&jeton).send().await?;
+        }
+        match reponse.status() {
+            reqwest::StatusCode::NOT_FOUND => Ok(false),
+            reqwest::StatusCode::UNAUTHORIZED => {
+                self.oublier_jeton(&jeton).await;
+                anyhow::bail!(
+                    "Keycloak refuse le jeton du compte de service ({url} : 401, émetteur du jeton {}, émetteur attendu par l'API {}). Vérifier que KEYCLOAK_URL est l'URL publique de Keycloak (KC_HOSTNAME) et que l'appel interne passe par KEYCLOAK_URL_INTERNE.",
+                    emetteur_du_jeton(&jeton).unwrap_or_else(|| "illisible".into()),
+                    self.reglages.emetteur()
+                );
+            }
+            _ => Ok(reponse
+                .error_for_status()?
+                .json::<Utilisateur>()
+                .await?
+                .enabled),
+        }
+    }
 }
 
 impl Comptes for ComptesKeycloak {
     fn actif<'a>(&'a self, sub: &'a str) -> Avenir<'a, anyhow::Result<bool>> {
         Box::pin(async move {
-            if let Ok(cache) = self.cache.lock()
-                && let Some((actif, date)) = cache.get(sub)
-                && date.elapsed() < DUREE_CACHE_COMPTE
-            {
-                return Ok(*actif);
+            if let Some(actif) = self.en_cache(sub, self.durees.fraicheur) {
+                return Ok(actif);
             }
             if Uuid::parse_str(sub).is_err() {
                 return Ok(false);
             }
-            let jeton = self.jeton_service().await?;
-            let reponse = self
-                .http
-                .get(format!("{}/users/{sub}", self.reglages.admin_interne()))
-                .bearer_auth(jeton)
-                .send()
-                .await?;
-            let actif = if reponse.status() == reqwest::StatusCode::NOT_FOUND {
-                false
+            let en_pause = self
+                .panne
+                .lock()
+                .ok()
+                .and_then(|p| *p)
+                .is_some_and(|d| d.elapsed() < self.durees.pause_apres_echec);
+            let resultat = if en_pause {
+                Err(anyhow::anyhow!("Keycloak en échec récent, appel suspendu"))
             } else {
-                reponse
-                    .error_for_status()?
-                    .json::<Utilisateur>()
-                    .await?
-                    .enabled
+                self.interroger(sub).await
             };
-            if let Ok(mut cache) = self.cache.lock() {
-                if cache.len() > 10_000 {
-                    cache.clear();
+            match resultat {
+                Ok(actif) => {
+                    if let Ok(mut panne) = self.panne.lock() {
+                        *panne = None;
+                    }
+                    if let Ok(mut cache) = self.cache.lock() {
+                        if cache.len() > 10_000 {
+                            cache.retain(|_, (_, date)| date.elapsed() < self.durees.secours);
+                        }
+                        if cache.len() > 10_000 {
+                            cache.clear();
+                        }
+                        cache.insert(sub.to_string(), (actif, Instant::now()));
+                    }
+                    Ok(actif)
                 }
-                cache.insert(sub.to_string(), (actif, Instant::now()));
+                Err(erreur) => {
+                    if !en_pause && let Ok(mut panne) = self.panne.lock() {
+                        *panne = Some(Instant::now());
+                    }
+                    match self.en_cache(sub, self.durees.secours) {
+                        Some(actif) => {
+                            if !en_pause {
+                                tracing::warn!(%erreur, "Keycloak injoignable, dernier état connu du compte utilisé");
+                            }
+                            Ok(actif)
+                        }
+                        None => Err(erreur),
+                    }
+                }
             }
-            Ok(actif)
         })
     }
 }
