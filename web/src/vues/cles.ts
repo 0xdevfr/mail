@@ -6,6 +6,15 @@ import { dateComplete, depuis } from "../temps";
 
 const message = (e: unknown, defaut: string) => (e instanceof ErreurApi ? e.message : defaut);
 
+export const commandeClaudeCode = (secret: string) =>
+  `claude mcp add --transport http oxlab ${config.api}/mcp \\\n  --header "Authorization: Bearer ${secret}"`;
+
+function blocCommande(texte: string, nom: string): HTMLElement {
+  const bouton = el("button", { type: "button", class: "copier", title: `Copier ${nom}` }, icone("copier"), el("span", { class: "libelle" }, "Copier"));
+  bouton.addEventListener("click", () => void copier(texte.replace(/ \\\n\s+/g, " "), bouton));
+  return el("div", { class: "bloc-commande" }, el("pre", { class: "commande" }, el("code", {}, texte)), bouton);
+}
+
 export function cles(racine: HTMLElement): () => void {
   let actif = true;
   const zone = el("div", { class: "zone-cles" });
@@ -91,6 +100,8 @@ export function cles(racine: HTMLElement): () => void {
               { class: "secret" },
               el("p", {}, el("strong", {}, `Clé « ${cle.nom} » créée.`), " Copiez-la maintenant : elle ne sera plus jamais affichée."),
               el("div", { class: "ligne-secret" }, el("code", {}, cle.secret), bouton),
+              el("p", { class: "aide-secret" }, "Pour l'ajouter à Claude Code :"),
+              blocCommande(commandeClaudeCode(cle.secret), "la commande Claude Code"),
             ),
           );
           await charger();
@@ -122,7 +133,15 @@ export function cles(racine: HTMLElement): () => void {
       nouvelle,
       zone,
       el("h2", {}, "Utilisation"),
-      el("pre", { class: "commande" }, el("code", {}, exemple)),
+      el("h3", { class: "sous-titre-utilisation" }, "API REST"),
+      blocCommande(exemple, "la commande curl"),
+      el("h3", { class: "sous-titre-utilisation" }, "Serveur MCP dans Claude Code"),
+      el(
+        "p",
+        { class: "calme aide-mcp" },
+        "Les outils lister_mails, lire_mail, attendre_mail, source_mail et supprimer_mail deviennent disponibles dans Claude Code. Remplacez oxl_… par votre clé.",
+      ),
+      blocCommande(commandeClaudeCode("oxl_…"), "la commande Claude Code"),
     ),
   );
   vider(zone, el("div", { class: "squelette-tableau", "aria-busy": "true" }, el("span", { class: "os os-ligne" }), el("span", { class: "os os-ligne" }), el("span", { class: "os os-ligne court" })));
