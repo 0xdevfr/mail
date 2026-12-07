@@ -54,7 +54,7 @@ services:
     labels:
       - traefik.enable=true
       - traefik.docker.network=dokploy-network
-      - traefik.http.routers.oxlab-api.rule=Host(`${HOTE_API:-api.mail.oxlab.fr}`)
+      - traefik.http.routers.oxlab-api.rule=Host(`${HOTE_API:-mailapi.0xlab.fr}`)
       - traefik.http.routers.oxlab-api.entrypoints=websecure
       - traefik.http.routers.oxlab-api.tls.certresolver=letsencrypt
       - traefik.http.services.oxlab-api.loadbalancer.server.port=8080
@@ -65,7 +65,7 @@ services:
       dockerfile: deploy/Dockerfile.web
     restart: unless-stopped
     environment:
-      OXLAB_API: https://${HOTE_API:-api.mail.oxlab.fr}
+      OXLAB_API: https://${HOTE_API:-mailapi.0xlab.fr}
       OXLAB_KEYCLOAK: ${KEYCLOAK_URL}/realms/jetable
       OXLAB_KEYCLOAK_ORIGINE: ${KEYCLOAK_URL}
       OXLAB_CLIENT: oxlab-web

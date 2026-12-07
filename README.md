@@ -6,7 +6,7 @@ Mail jetable en réception seule, outil de la marque oxlab.fr : toute adresse `*
 | --- | --- | --- |
 | Adresses jetables et MX | `in.oxlab.fr` (MX `mx.in.oxlab.fr`) | `DOMAINE_RECEPTION` |
 | UI web | `mail.oxlab.fr` | `HOTE_WEB` |
-| API | `api.mail.oxlab.fr` | `HOTE_API` |
+| API | `mailapi.0xlab.fr` | `HOTE_API` |
 
 La racine `oxlab.fr` reste libre pour les autres outils.
 
@@ -89,7 +89,7 @@ L'UI lit sa configuration dans `web/public/config.js` en local, et dans `/config
 
 ## Serveur MCP
 
-L'API expose un serveur MCP sur `https://api.mail.oxlab.fr/mcp` (transport Streamable HTTP, sans session, réponses JSON). Il exige une clé API `oxl_` en `Authorization: Bearer`, à créer depuis l'UI web : un jeton de session est refusé (`403 cle_requise`). La clé est soumise au même rate limit que l'API REST et `attendre_mail` compte parmi les flux simultanés.
+L'API expose un serveur MCP sur `https://mailapi.0xlab.fr/mcp` (transport Streamable HTTP, sans session, réponses JSON). Il exige une clé API `oxl_` en `Authorization: Bearer`, à créer depuis l'UI web : un jeton de session est refusé (`403 cle_requise`). La clé est soumise au même rate limit que l'API REST et `attendre_mail` compte parmi les flux simultanés.
 
 | Outil | Rôle |
 | --- | --- |
@@ -102,7 +102,7 @@ L'API expose un serveur MCP sur `https://api.mail.oxlab.fr/mcp` (transport Strea
 Avec Claude Code :
 
 ```bash
-claude mcp add --transport http oxlab https://api.mail.oxlab.fr/mcp --header "Authorization: Bearer oxl_…"
+claude mcp add --transport http oxlab https://mailapi.0xlab.fr/mcp --header "Authorization: Bearer oxl_…"
 ```
 
 Avec un client configuré en JSON :
@@ -112,7 +112,7 @@ Avec un client configuré en JSON :
   "mcpServers": {
     "oxlab": {
       "type": "http",
-      "url": "https://api.mail.oxlab.fr/mcp",
+      "url": "https://mailapi.0xlab.fr/mcp",
       "headers": { "Authorization": "Bearer oxl_…" }
     }
   }
@@ -126,7 +126,7 @@ Avec un client configuré en JSON :
    deploy/keycloak/generer-realm.sh in.oxlab.fr mail.oxlab.fr > realm-jetable.json
    ```
    Renseigner ensuite le SMTP du realm (celui de plbls.fr), régénérer le secret du client `oxlab-api`, et copier `deploy/keycloak/themes/oxlab` dans les thèmes de Keycloak.
-2. **DNS** : `MX in.oxlab.fr` → `mx.in.oxlab.fr` ; `A mx.in.oxlab.fr` → IP du VPS, **non proxifié** chez Cloudflare ; `mail.oxlab.fr` et `api.mail.oxlab.fr` vers Traefik. PTR de l'IP réglé chez OVH (conseillé).
+2. **DNS** : `MX in.oxlab.fr` → `mx.in.oxlab.fr` ; `A mx.in.oxlab.fr` → IP du VPS, **non proxifié** chez Cloudflare ; `mail.oxlab.fr` et `mailapi.0xlab.fr` vers Traefik. PTR de l'IP réglé chez OVH (conseillé).
 3. **Certificat SMTP** : déposer `mx.crt` et `mx.key` dans `CHEMIN_CERTIFICATS` (certbot en DNS-01, ou export depuis Traefik). Le SMTP les recharge sans redémarrer.
 4. **Pare-feu** : ouvrir le port 25 entrant.
 5. **Dokploy** : application compose sur `deploy/compose.yml`, variables d'après `deploy/.env.exemple`.

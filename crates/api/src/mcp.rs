@@ -110,7 +110,7 @@ fn initialiser(parametres: &Value) -> Value {
 fn propriete_boite() -> Value {
     json!({
         "type": "string",
-        "description": "Nom de la boîte : partie avant « @ » de l'adresse (ex. « test-42 » pour test-42@in.oxlab.fr).",
+        "description": "Nom de la boîte : partie avant « @ » de l'adresse (ex. « test-42 » pour l'adresse test-42@…).",
     })
 }
 
