@@ -370,3 +370,183 @@ async fn openapi_et_sante_publics() {
     let (statut, _, _) = appel(&b.app, "GET", "/sante", None, None).await;
     assert_eq!(statut, StatusCode::OK);
 }
+
+async fn rpc(app: &axum::Router, cle: &str, methode: &str, params: Value) -> Value {
+    let (statut, corps, _) = appel(
+        app,
+        "POST",
+        "/mcp",
+        Some(cle),
+        Some(json!({ "jsonrpc": "2.0", "id": 1, "method": methode, "params": params })),
+    )
+    .await;
+    assert_eq!(statut, StatusCode::OK);
+    assert_eq!(corps["id"], 1);
+    corps
+}
+
+#[tokio::test]
+async fn serveur_mcp() {
+    let _verrou = VERROU.lock().await;
+    let Some(b) = banc(1000).await else { return };
+
+    let (statut, corps, _) = appel(&b.app, "POST", "/mcp", None, Some(json!({}))).await;
+    assert_eq!(statut, StatusCode::UNAUTHORIZED);
+    assert_eq!(corps["code"], "non_authentifie");
+
+    let (statut, corps, _) = appel(
+        &b.app,
+        "POST",
+        "/mcp",
+        Some("session-u1"),
+        Some(json!({ "jsonrpc": "2.0", "id": 1, "method": "ping" })),
+    )
+    .await;
+    assert_eq!(statut, StatusCode::FORBIDDEN);
+    assert_eq!(corps["code"], "cle_requise");
+
+    let (_, corps, _) = appel(
+        &b.app,
+        "POST",
+        "/v1/keys",
+        Some("session-u1"),
+        Some(json!({ "nom": "mcp" })),
+    )
+    .await;
+    let cle = corps["secret"].as_str().unwrap().to_string();
+
+    let (statut, _, entetes) = appel(&b.app, "GET", "/mcp", Some(&cle), None).await;
+    assert_eq!(statut, StatusCode::METHOD_NOT_ALLOWED);
+    assert_eq!(entetes[header::ALLOW], "POST");
+
+    let corps = rpc(
+        &b.app,
+        &cle,
+        "initialize",
+        json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } }),
+    )
+    .await;
+    assert_eq!(corps["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(corps["result"]["serverInfo"]["name"], "oxlab-mail");
+
+    let (statut, _, _) = appel(
+        &b.app,
+        "POST",
+        "/mcp",
+        Some(&cle),
+        Some(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })),
+    )
+    .await;
+    assert_eq!(statut, StatusCode::ACCEPTED);
+
+    let corps = rpc(&b.app, &cle, "tools/list", json!({})).await;
+    assert_eq!(corps["result"]["tools"].as_array().unwrap().len(), 5);
+
+    let corps = rpc(&b.app, &cle, "inconnue", json!({})).await;
+    assert_eq!(corps["error"]["code"], -32601);
+
+    let id = deposer(&b.stockage, "mcp", MAIL).await;
+    let corps = rpc(
+        &b.app,
+        &cle,
+        "tools/call",
+        json!({ "name": "lister_mails", "arguments": { "boite": "MCP" } }),
+    )
+    .await;
+    assert_eq!(corps["result"]["isError"], false);
+    assert_eq!(
+        corps["result"]["structuredContent"]["mails"][0]["id"],
+        id.as_str()
+    );
+
+    let corps = rpc(
+        &b.app,
+        &cle,
+        "tools/call",
+        json!({ "name": "lire_mail", "arguments": { "boite": "mcp", "id": id } }),
+    )
+    .await;
+    let mail = &corps["result"]["structuredContent"];
+    assert_eq!(mail["sujet"], "Code");
+    assert!(mail["texte"].as_str().unwrap().contains("123456"));
+    assert!(mail["html"].is_null());
+    assert_eq!(mail["pieces_jointes"][0]["nom"], "note.txt");
+    assert!(mail.get("en_tetes").is_none());
+
+    let corps = rpc(
+        &b.app,
+        &cle,
+        "tools/call",
+        json!({ "name": "lire_mail", "arguments": { "boite": "mcp", "id": id, "inclure_html": true, "inclure_en_tetes": true } }),
+    )
+    .await;
+    let mail = &corps["result"]["structuredContent"];
+    assert!(mail["html"].as_str().unwrap().contains("<script>"));
+    assert_eq!(mail["en_tetes"][0]["nom"], "From");
+
+    let corps = rpc(
+        &b.app,
+        &cle,
+        "tools/call",
+        json!({ "name": "source_mail", "arguments": { "boite": "mcp", "id": id } }),
+    )
+    .await;
+    assert!(
+        corps["result"]["structuredContent"]["source"]
+            .as_str()
+            .unwrap()
+            .starts_with("From: Alice")
+    );
+
+    let app = b.app.clone();
+    let cle_attente = cle.clone();
+    let attente = tokio::spawn(async move {
+        rpc(
+            &app,
+            &cle_attente,
+            "tools/call",
+            json!({ "name": "attendre_mail", "arguments": { "boite": "mcp", "delai": 10 } }),
+        )
+        .await
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let id2 = deposer(&b.stockage, "mcp", MAIL).await;
+    let corps = attente.await.unwrap();
+    assert_eq!(
+        corps["result"]["structuredContent"]["mails"][0]["id"],
+        id2.as_str()
+    );
+
+    let corps = rpc(
+        &b.app,
+        &cle,
+        "tools/call",
+        json!({ "name": "supprimer_mail", "arguments": { "boite": "mcp", "id": id } }),
+    )
+    .await;
+    assert_eq!(corps["result"]["structuredContent"]["supprime"], true);
+
+    let corps = rpc(
+        &b.app,
+        &cle,
+        "tools/call",
+        json!({ "name": "lire_mail", "arguments": { "boite": "mcp", "id": id } }),
+    )
+    .await;
+    assert_eq!(corps["result"]["isError"], true);
+    assert!(
+        corps["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .starts_with("mail_introuvable")
+    );
+
+    let corps = rpc(
+        &b.app,
+        &cle,
+        "tools/call",
+        json!({ "name": "lire_mail", "arguments": { "boite": "mcp" } }),
+    )
+    .await;
+    assert_eq!(corps["error"]["code"], -32602);
+}
