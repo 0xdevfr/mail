@@ -16,7 +16,7 @@ La racine `oxlab.fr` reste libre pour les autres outils.
 | --- | --- | --- |
 | `oxlab-core` | `crates/core` | Noms de boîte, limites, stockage Redis (scripts Lua), analyse des mails, diffusion pub/sub |
 | `oxlab-smtp` | `crates/smtp` | Serveur SMTP en réception seule (port 25), purge chaque minute, métriques Prometheus |
-| `oxlab-api` | `crates/api` | API REST Axum : boîtes, long-polling, SSE, clés API, OpenAPI |
+| `oxlab-api` | `crates/api` | API REST Axum : boîtes, long-polling, SSE, clés API, OpenAPI, serveur MCP |
 | UI web | `web` | Vite + TypeScript, servie par nginx |
 | Déploiement | `deploy` | Dockerfiles, `compose.yml` pour Dokploy, realm et thème Keycloak |
 
@@ -86,6 +86,38 @@ L'UI lit sa configuration dans `web/public/config.js` en local, et dans `/config
 | `LIMITE_PAR_CLE`, `LIMITE_PAR_IP`, `FENETRE_LIMITE_SECONDES` | 120, 300, 60 | Rate limit en fenêtre glissante |
 | `FLUX_MAX_PAR_COMPTE` | 5 | SSE et long-polling simultanés par clé ou session |
 | `PROXY_DE_CONFIANCE` | `true` | IP client lue dans `X-Real-Ip` posé par Traefik |
+
+## Serveur MCP
+
+L'API expose un serveur MCP sur `https://api.mail.oxlab.fr/mcp` (transport Streamable HTTP, sans session, réponses JSON). Il exige une clé API `oxl_` en `Authorization: Bearer`, à créer depuis l'UI web : un jeton de session est refusé (`403 cle_requise`). La clé est soumise au même rate limit que l'API REST et `attendre_mail` compte parmi les flux simultanés.
+
+| Outil | Rôle |
+| --- | --- |
+| `lister_mails` | Mails d'une boîte, du plus récent au plus ancien |
+| `lire_mail` | Résumé, corps texte, pièces jointes ; HTML et en-têtes en option |
+| `attendre_mail` | Attend un mail (30 s au plus), après l'appel ou après un identifiant |
+| `source_mail` | Source `.eml` brute, tronquée à 100 000 caractères |
+| `supprimer_mail` | Supprime un mail |
+
+Avec Claude Code :
+
+```bash
+claude mcp add --transport http oxlab https://api.mail.oxlab.fr/mcp --header "Authorization: Bearer oxl_…"
+```
+
+Avec un client configuré en JSON :
+
+```json
+{
+  "mcpServers": {
+    "oxlab": {
+      "type": "http",
+      "url": "https://api.mail.oxlab.fr/mcp",
+      "headers": { "Authorization": "Bearer oxl_…" }
+    }
+  }
+}
+```
 
 ## Déploiement
 

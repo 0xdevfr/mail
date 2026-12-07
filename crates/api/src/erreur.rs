@@ -27,6 +27,14 @@ impl ErreurApi {
         }
     }
 
+    pub fn code(&self) -> &'static str {
+        self.code
+    }
+
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
     pub fn non_authentifie(code: &'static str, message: &str) -> Self {
         Self::nouvelle(StatusCode::UNAUTHORIZED, code, message)
     }
