@@ -800,6 +800,40 @@ label {
   line-height: 1.6;
 }
 
+.bloc-commande {
+  position: relative;
+}
+
+.bloc-commande .commande {
+  padding-right: 96px;
+}
+
+.bloc-commande .copier {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--t-s);
+}
+
+.sous-titre-utilisation {
+  margin-top: 20px;
+}
+
+.aide-mcp {
+  margin-top: 6px;
+  font-size: var(--t-s);
+}
+
+.aide-secret {
+  margin-top: 14px;
+}
+
+.secret .commande {
+  background: var(--fond);
+}
+
 .mail {
   max-width: 920px;
 }

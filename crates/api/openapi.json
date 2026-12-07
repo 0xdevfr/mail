@@ -492,6 +492,51 @@
           }
         }
       }
+    },
+    "/mcp": {
+      "post": {
+        "summary": "Serveur MCP (Streamable HTTP)",
+        "description": "Point MCP sans session : une requête JSON-RPC 2.0 par appel, réponse JSON. Méthodes : initialize, ping, tools/list, tools/call. Les notifications reçoivent 202. Exige une clé API ; un jeton de session est refusé.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Réponse JSON-RPC",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Notification acceptée"
+          },
+          "401": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "403": {
+            "$ref": "#/components/responses/Erreur"
+          },
+          "429": {
+            "$ref": "#/components/responses/Erreur"
+          }
+        },
+        "security": [
+          {
+            "cle": []
+          }
+        ]
+      }
     }
   },
   "components": {

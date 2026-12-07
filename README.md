@@ -6,7 +6,7 @@ Mail jetable en réception seule, outil de la marque oxlab.fr : toute adresse `*
 | --- | --- | --- |
 | Adresses jetables et MX | `in.oxlab.fr` (MX `mx.in.oxlab.fr`) | `DOMAINE_RECEPTION` |
 | UI web | `mail.oxlab.fr` | `HOTE_WEB` |
-| API | `api.mail.oxlab.fr` | `HOTE_API` |
+| API | `mailapi.0xlab.fr` | `HOTE_API` |
 
 La racine `oxlab.fr` reste libre pour les autres outils.
 
@@ -16,7 +16,7 @@ La racine `oxlab.fr` reste libre pour les autres outils.
 | --- | --- | --- |
 | `oxlab-core` | `crates/core` | Noms de boîte, limites, stockage Redis (scripts Lua), analyse des mails, diffusion pub/sub |
 | `oxlab-smtp` | `crates/smtp` | Serveur SMTP en réception seule (port 25), purge chaque minute, métriques Prometheus |
-| `oxlab-api` | `crates/api` | API REST Axum : boîtes, long-polling, SSE, clés API, OpenAPI |
+| `oxlab-api` | `crates/api` | API REST Axum : boîtes, long-polling, SSE, clés API, OpenAPI, serveur MCP |
 | UI web | `web` | Vite + TypeScript, servie par nginx |
 | Déploiement | `deploy` | Dockerfiles, `compose.yml` pour Dokploy, realm et thème Keycloak |
 
@@ -77,7 +77,8 @@ L'UI lit sa configuration dans `web/public/config.js` en local, et dans `/config
 | --- | --- | --- |
 | `DATABASE_URL` | requis | Migrations appliquées au démarrage |
 | `REDIS_URL` | `redis://127.0.0.1:6379` | |
-| `KEYCLOAK_URL` | requis | Keycloak hébergeant le realm `jetable` |
+| `KEYCLOAK_URL` | requis | Adresse publique de Keycloak, celle qui figure dans l'`iss` des jetons |
+| `KEYCLOAK_URL_INTERNE` | `KEYCLOAK_URL` | Adresse utilisée par l'API pour joindre Keycloak (clés JWKS, compte de service, admin), par exemple `http://<conteneur-keycloak>:8080` sur le réseau Docker partagé |
 | `KEYCLOAK_REALM` | `jetable` | |
 | `KEYCLOAK_CLIENT_WEB` | `oxlab-web` | Client public de l'UI, vérifié dans `azp` |
 | `KEYCLOAK_CLIENT_API`, `KEYCLOAK_SECRET_API` | `oxlab-api`, requis | Compte de service qui vérifie qu'un compte n'est pas désactivé |
@@ -86,6 +87,38 @@ L'UI lit sa configuration dans `web/public/config.js` en local, et dans `/config
 | `FLUX_MAX_PAR_COMPTE` | 5 | SSE et long-polling simultanés par clé ou session |
 | `PROXY_DE_CONFIANCE` | `true` | IP client lue dans `X-Real-Ip` posé par Traefik |
 
+## Serveur MCP
+
+L'API expose un serveur MCP sur `https://mailapi.0xlab.fr/mcp` (transport Streamable HTTP, sans session, réponses JSON). Il exige une clé API `oxl_` en `Authorization: Bearer`, à créer depuis l'UI web : un jeton de session est refusé (`403 cle_requise`). La clé est soumise au même rate limit que l'API REST et `attendre_mail` compte parmi les flux simultanés.
+
+| Outil | Rôle |
+| --- | --- |
+| `lister_mails` | Mails d'une boîte, du plus récent au plus ancien |
+| `lire_mail` | Résumé, corps texte, pièces jointes ; HTML et en-têtes en option |
+| `attendre_mail` | Attend un mail (30 s au plus), après l'appel ou après un identifiant |
+| `source_mail` | Source `.eml` brute, tronquée à 100 000 caractères |
+| `supprimer_mail` | Supprime un mail |
+
+Avec Claude Code :
+
+```bash
+claude mcp add --transport http oxlab https://mailapi.0xlab.fr/mcp --header "Authorization: Bearer oxl_…"
+```
+
+Avec un client configuré en JSON :
+
+```json
+{
+  "mcpServers": {
+    "oxlab": {
+      "type": "http",
+      "url": "https://mailapi.0xlab.fr/mcp",
+      "headers": { "Authorization": "Bearer oxl_…" }
+    }
+  }
+}
+```
+
 ## Déploiement
 
 1. **Keycloak** : générer le realm puis l'importer (console d'admin, « Create realm », ou `kc.sh import`).
@@ -93,7 +126,7 @@ L'UI lit sa configuration dans `web/public/config.js` en local, et dans `/config
    deploy/keycloak/generer-realm.sh in.oxlab.fr mail.oxlab.fr > realm-jetable.json
    ```
    Renseigner ensuite le SMTP du realm (celui de plbls.fr), régénérer le secret du client `oxlab-api`, et copier `deploy/keycloak/themes/oxlab` dans les thèmes de Keycloak.
-2. **DNS** : `MX in.oxlab.fr` → `mx.in.oxlab.fr` ; `A mx.in.oxlab.fr` → IP du VPS, **non proxifié** chez Cloudflare ; `mail.oxlab.fr` et `api.mail.oxlab.fr` vers Traefik. PTR de l'IP réglé chez OVH (conseillé).
+2. **DNS** : `MX in.oxlab.fr` → `mx.in.oxlab.fr` ; `A mx.in.oxlab.fr` → IP du VPS, **non proxifié** chez Cloudflare ; `mail.oxlab.fr` et `mailapi.0xlab.fr` vers Traefik. PTR de l'IP réglé chez OVH (conseillé).
 3. **Certificat SMTP** : déposer `mx.crt` et `mx.key` dans `CHEMIN_CERTIFICATS` (certbot en DNS-01, ou export depuis Traefik). Le SMTP les recharge sans redémarrer.
 4. **Pare-feu** : ouvrir le port 25 entrant.
 5. **Dokploy** : application compose sur `deploy/compose.yml`, variables d'après `deploy/.env.exemple`.

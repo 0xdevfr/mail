@@ -20,11 +20,11 @@ use crate::erreur::ErreurApi;
 
 const ATTENTE_MAX_SECONDES: u64 = 30;
 
-fn boite(nom: &str) -> Result<String, ErreurApi> {
+pub fn boite(nom: &str) -> Result<String, ErreurApi> {
     normaliser(nom).ok_or_else(ErreurApi::boite_invalide)
 }
 
-fn identifiant(id: &str) -> Result<String, ErreurApi> {
+pub fn identifiant(id: &str) -> Result<String, ErreurApi> {
     uuid::Uuid::parse_str(id)
         .map(|u| u.hyphenated().to_string())
         .map_err(|_| ErreurApi::mail_introuvable())
@@ -187,22 +187,38 @@ pub async fn attendre(
     Path(nom): Path<String>,
     Query(parametres): Query<ParametresAttente>,
 ) -> Result<Response, ErreurApi> {
-    let nom = boite(&nom)?;
-    let apres = parametres
-        .after
-        .as_deref()
-        .map(identifiant)
-        .transpose()
-        .map_err(|_| {
-            ErreurApi::nouvelle(
-                StatusCode::BAD_REQUEST,
-                "parametre_invalide",
-                "« after » doit être un identifiant de mail.",
-            )
-        })?;
+    let nouveaux = attendre_nouveaux(
+        &etat,
+        &appelant,
+        &nom,
+        parametres.after.as_deref(),
+        parametres.timeout,
+    )
+    .await?;
+    if nouveaux.is_empty() {
+        Ok(StatusCode::NO_CONTENT.into_response())
+    } else {
+        Ok(Json(nouveaux).into_response())
+    }
+}
+
+pub async fn attendre_nouveaux(
+    etat: &Etat,
+    appelant: &Appelant,
+    nom: &str,
+    apres: Option<&str>,
+    delai: Option<u64>,
+) -> Result<Vec<Resume>, ErreurApi> {
+    let nom = boite(nom)?;
+    let apres = apres.map(identifiant).transpose().map_err(|_| {
+        ErreurApi::nouvelle(
+            StatusCode::BAD_REQUEST,
+            "parametre_invalide",
+            "« after » doit être un identifiant de mail.",
+        )
+    })?;
     let delai = Duration::from_secs(
-        parametres
-            .timeout
+        delai
             .unwrap_or(ATTENTE_MAX_SECONDES)
             .clamp(1, ATTENTE_MAX_SECONDES),
     );
@@ -212,14 +228,14 @@ pub async fn attendre(
     if let Some(apres) = apres.as_deref() {
         let nouveaux = etat.stockage.lister_apres(&nom, Some(apres)).await?;
         if !nouveaux.is_empty() {
-            return Ok(Json(nouveaux).into_response());
+            return Ok(nouveaux);
         }
     }
 
     let echeance = tokio::time::Instant::now() + delai;
     loop {
         let premier = match tokio::time::timeout_at(echeance, arrivees.recv()).await {
-            Err(_) => return Ok(StatusCode::NO_CONTENT.into_response()),
+            Err(_) => return Ok(Vec::new()),
             Ok(Ok(arrivee)) if arrivee.boite == nom => Some(arrivee.id),
             Ok(Ok(_)) => continue,
             Ok(Err(RecvError::Lagged(_))) => None,
@@ -242,7 +258,7 @@ pub async fn attendre(
             })
             .collect();
         if !nouveaux.is_empty() {
-            return Ok(Json(nouveaux).into_response());
+            return Ok(nouveaux);
         }
     }
 }
